@@ -60,3 +60,12 @@ Rust-based evidence-first research runtime. It supports bounded operational auto
 - No supervised/LoRA/DPO training or autonomous candidate promotion.
 - Current loop is manually invoked; repeated shell loop is documented, but a managed daemon with monitoring and graceful shutdown remains future work.
 - Operational self-monitoring is not evidence of subjective experience.
+
+
+## Workflow safety and candidate promotion
+
+- The former hourly `crazy-boy.yml` workflow executed the legacy generator with `contents: write`, staged the entire workspace, committed, and pushed directly to `main`.
+- That workflow has been retired. Its remaining manual-dispatch job is a no-op with an empty permissions set.
+- Rust CI now runs `cargo fmt --check` and `cargo test --locked` on pushes to `main`, pull requests targeting `main`, and manual dispatch.
+- No self-modifying candidate pipeline is implemented yet. Future code/model candidates must run in an isolated workspace, preserve a rollback snapshot, pass regression and held-out tests, and require an explicit human promotion action.
+- The CI result for the new workflow must be observed before declaring the new gate green.
