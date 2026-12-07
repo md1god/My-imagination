@@ -160,8 +160,12 @@ impl RunBudget {
     {
         let max_calls_per_cycle =
             parse_clamped(non_empty_value(&get, &["MD1_MAX_CALLS_PER_CYCLE"]), 1, 1, 2);
-        let searches_per_cycle =
-            parse_clamped(non_empty_value(&get, &["MD1_MAX_SEARCHES_PER_CYCLE"]), 3, 0, 5);
+        let searches_per_cycle = parse_clamped(
+            non_empty_value(&get, &["MD1_MAX_SEARCHES_PER_CYCLE"]),
+            3,
+            0,
+            5,
+        );
         let daily_token_budget = non_empty_value(&get, &["MD1_DAILY_TOKEN_BUDGET"])
             .and_then(|v| v.trim().parse::<u64>().ok())
             .unwrap_or(Self::DEFAULT_DAILY_TOKEN_BUDGET)
@@ -267,7 +271,11 @@ impl ModelGateway {
                     let will_retry = err.retryable && attempt < attempts;
                     eprintln!(
                         "model-request attempt={}/{} provider={} retryable={} error={}",
-                        attempt, attempts, self.config.provider.label(), err.retryable, err.message
+                        attempt,
+                        attempts,
+                        self.config.provider.label(),
+                        err.retryable,
+                        err.message
                     );
                     last_error = Some(err);
                     if will_retry {
@@ -287,20 +295,23 @@ impl ModelGateway {
         search_limit: u32,
     ) -> Result<GatewayResponse, RequestError> {
         match self.config.provider {
-            ProviderKind::OpenCodeCli => match self.request_opencode_cli(prompt, search_limit) {
-                Ok(response) => Ok(response),
-                Err(cli_error) if !self.config.openrouter_api_key.is_empty() => {
-                    eprintln!("opencode-cli unavailable; trying only zero-priced OpenRouter :free models");
-                    self.request_openrouter_free(prompt).map_err(|fallback| RequestError {
-                        message: format!(
-                            "فشل OpenCode CLI المجاني: {}؛ وفشل بديل OpenRouter المجاني: {}",
-                            cli_error.message, fallback.message
-                        ),
-                        retryable: cli_error.retryable || fallback.retryable,
-                    })
+            ProviderKind::OpenCodeCli => {
+                match self.request_opencode_cli(prompt, search_limit) {
+                    Ok(response) => Ok(response),
+                    Err(cli_error) if !self.config.openrouter_api_key.is_empty() => {
+                        eprintln!("opencode-cli unavailable; trying only zero-priced OpenRouter :free models");
+                        self.request_openrouter_free(prompt)
+                            .map_err(|fallback| RequestError {
+                                message: format!(
+                                    "فشل OpenCode CLI المجاني: {}؛ وفشل بديل OpenRouter المجاني: {}",
+                                    cli_error.message, fallback.message
+                                ),
+                                retryable: cli_error.retryable || fallback.retryable,
+                            })
+                    }
+                    Err(error) => Err(error),
                 }
-                Err(error) => Err(error),
-            },
+            }
             ProviderKind::OpenRouter => self.request_openrouter_free(prompt),
         }
     }
@@ -360,7 +371,10 @@ impl ModelGateway {
             return Err(RequestError {
                 message: format!(
                     "فشل تعداد نماذج OpenCode CLI: {}",
-                    String::from_utf8_lossy(&output.stderr).chars().take(500).collect::<String>()
+                    String::from_utf8_lossy(&output.stderr)
+                        .chars()
+                        .take(500)
+                        .collect::<String>()
                 ),
                 retryable: true,
             });
@@ -404,7 +418,8 @@ impl ModelGateway {
         }
         let Some(model) = free_models.first() else {
             return Err(RequestError {
-                message: "لم يعرض OpenCode أي نموذج مجاني مؤكد السعر؛ رُفض اختيار نموذج مدفوع.".into(),
+                message: "لم يعرض OpenCode أي نموذج مجاني مؤكد السعر؛ رُفض اختيار نموذج مدفوع."
+                    .into(),
                 retryable: false,
             });
         };
@@ -588,7 +603,8 @@ impl ModelGateway {
             });
         }
         Err(RequestError {
-            message: "لم يستجب أي نموذج OpenRouter مجاني متاح؛ لم تتم محاولة أي نموذج مدفوع.".into(),
+            message: "لم يستجب أي نموذج OpenRouter مجاني متاح؛ لم تتم محاولة أي نموذج مدفوع."
+                .into(),
             retryable: true,
         })
     }
@@ -636,7 +652,11 @@ fn extract_url_title_pairs(text: &str) -> Vec<(String, String)> {
                     .trim_matches(|ch: char| matches!(ch, '-' | '*' | '#' | '[' | ']' | '(' | ')'))
                     .trim()
                     .to_string();
-                let title = if title.is_empty() { raw.to_string() } else { title };
+                let title = if title.is_empty() {
+                    raw.to_string()
+                } else {
+                    title
+                };
                 if !found.iter().any(|(_, url)| url == raw) {
                     found.push((title, raw.to_string()));
                 }
@@ -721,20 +741,27 @@ fn parse_opencode_events(
                 }
             }
             "tool_use" => {
-                let tool = part["tool"].as_str().unwrap_or_default().to_ascii_lowercase();
+                let tool = part["tool"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
                 let state = &part["state"];
                 let status = state["status"].as_str().unwrap_or_default();
                 if !matches!(status, "completed" | "success" | "done") {
                     continue;
                 }
                 let input = &state["input"];
-                let output = state.get("output").or_else(|| state.pointer("/metadata/output"))
-                    .cloned().unwrap_or(Value::Null);
+                let output = state
+                    .get("output")
+                    .or_else(|| state.pointer("/metadata/output"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
                 let output_text = value_text(&output);
 
                 if tool.contains("search") {
                     if let Some(query) = input.get("query").and_then(Value::as_str) {
-                        if !query.trim().is_empty() && !queries.iter().any(|q: &String| q == query) {
+                        if !query.trim().is_empty() && !queries.iter().any(|q: &String| q == query)
+                        {
                             queries.push(query.to_string());
                         }
                     }
@@ -893,7 +920,7 @@ mod tests {
                 "output":"This is a verified quotation from the fetched page body."
             }}}),
             json!({"type":"text","part":{"text":"{\"answer_summary\":\"done\"}"}}),
-            json!({"type":"step_finish","part":{"tokens":{"input":120,"output":40}}})
+            json!({"type":"step_finish","part":{"tokens":{"input":120,"output":40}}}),
         ]
         .iter()
         .map(Value::to_string)
@@ -905,14 +932,17 @@ mod tests {
         assert_eq!(parsed.web_search_results.len(), 1);
         assert_eq!(parsed.web_search_results[0].url, "https://example.org/page");
         assert_eq!(parsed.web_fetch_results.len(), 1);
-        assert!(parsed.web_fetch_results[0].text.contains("verified quotation"));
+        assert!(parsed.web_fetch_results[0]
+            .text
+            .contains("verified quotation"));
         assert_eq!(parsed.input_tokens, Some(120));
         assert_eq!(parsed.output_tokens, Some(40));
     }
 
     #[test]
     fn generated_urls_in_text_are_not_promoted_to_search_results() {
-        let stream = json!({"type":"text","part":{"text":"See https://not-searched.example/"}}).to_string();
+        let stream =
+            json!({"type":"text","part":{"text":"See https://not-searched.example/"}}).to_string();
         let parsed = parse_opencode_events(&stream, "model-free", 2).unwrap();
         assert!(parsed.web_search_results.is_empty());
         assert!(parsed.web_fetch_results.is_empty());
