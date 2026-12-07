@@ -1,51 +1,75 @@
 # Roadmap and implementation status
 
+Checkboxes represent repository implementation, tests and documentation—not aspirations.
+
 ## Implemented
-- [x] Rust foundation and preservation of Genesis Seed.
-- [x] 33 councils and 99 logical roles.
-- [x] Identity profile and operating principles.
-- [x] Hypothesis model with evidence and counter-evidence.
-- [x] Conservative verdict gate.
-- [x] JSONL audit log.
-- [x] Task contract and local deterministic routing.
-- [x] CLI: status, topology, plan, demo, seed.
-- [x] Basic evaluation metrics and policy tests.\n- [x] Persistent organism state, prioritized goals, episodic JSONL memory and reflection.\n- [x] Bounded provider-backed research cycle (1–5 cycles per invocation).
-- [x] GitHub Actions test workflow and Arabic run documentation.
+- [x] Rust foundation and Genesis Seed preservation.
+- [x] 33 councils and 99 logical role records.
+- [x] Identity, principles, task plans and deterministic routing.
+- [x] Hypothesis model with supporting and counter-evidence.
+- [x] Conservative verdict gate and basic evaluation tests.
+- [x] JSONL audit and persistent organism state.
+- [x] Prioritized goals, episodic memory and reflection.
+- [x] Bounded provider-backed research cycle (1–5 per invocation).
+- [x] Embedded research skill pack and research-report protocol.
+- [x] CLI commands for status, topology, planning, demo and organism runtime.
+- [x] GitHub Actions Rust test workflow.
 
-## Remaining engineering stages
-### Persistent autonomous runtime\n- [x] Persistent self-model and bounded goal registry.\n- [x] Reflection over recorded system state and episodes.\n- [x] Explicit operational limits and human approval boundaries.\n- [ ] Continuous service mode with graceful shutdown, scheduling and monitoring.\n- [ ] Independent source verification before memory promotion.\n\n### Real multi-agent execution
-- [ ] Async bounded work queue and cancellation.
-- [ ] Configurable provider abstraction and local-model adapter.
-- [ ] Actual per-agent model calls, context isolation, retry and token accounting.
-- [ ] Council-level aggregation with dissent preservation.
+## Stage 1 — Stabilize foundation
+- [ ] Verify current CI is green after latest skill integration.
+- [ ] Add integration tests for state persistence and malformed episode recovery.
+- [ ] Add explicit resource and API cost limits.
 
-### Evidence and research
-- [ ] Canonical source records (URL, title, author, publication/retrieval time, excerpt, locator).
-- [ ] Source deduplication and independence analysis.
-- [ ] Claim-to-citation validation and quote verification.
-- [ ] Research web connector with recency and domain controls.
-- [ ] Reproducible experiments and novelty checks.
+## Stage 2 — Tools and evidence
+- [x] Anthropic Web Search integration.
+- [x] Local JSON/JSONL memory.
+- [ ] Provider abstraction and local-model adapter.
+- [ ] Canonical source records with URL, title, publisher, date, excerpt and locator.
+- [ ] Source deduplication and independence scoring.
+- [ ] Independent quote and claim verification.
+- [ ] Sandboxed, allowlisted file and code tools.
 
-### Memory
-- [ ] Searchable semantic/episodic memory.
-- [ ] Knowledge graph and provenance.
-- [ ] Retention, export, backup and deletion policies.
+## Stage 3 — Cognitive architecture
+- [ ] Global Workspace with salience competition and controlled broadcast.
+- [ ] Measured self-model of capabilities, uncertainty and task outcomes.
+- [ ] Predictive model and prediction-error updates.
+- [ ] Semantic and procedural memory with provenance.
+- [ ] Knowledge graph and temporal retrieval.
 
-### Experimentation and learning
-- [ ] Benchmark corpus and held-out regression set.
-- [ ] Calibration, citation precision, factuality and reproducibility metrics.
-- [ ] Curated correction dataset and supervised/LoRA/DPO training pipeline.
-- [ ] Model versioning, approval gates and rollback.
+## Stage 4 — Real multi-agent runtime
+- [x] Logical 99-role registry and deterministic routing.
+- [ ] Bounded async task queue, cancellation and retry.
+- [ ] Actual model execution for Explorer / Analyst / Verifier roles.
+- [ ] Context isolation, token accounting and disagreement preservation.
+- [ ] Scale from a small worker pool only after benchmark results.
 
-### Multimodal and user interaction
-- [ ] Arabic/Egyptian speech-to-text and text-to-speech.
-- [ ] Image/document understanding and evidence locators.
-- [ ] Web or desktop user interface.
+## Stage 5 — Research and experimentation
+- [ ] Reproducible experiment runner and preregistered hypotheses.
+- [ ] Independent datasets and held-out evaluation.
+- [ ] Novelty checks against literature.
+- [ ] Statistical tests and correction for multiple comparisons.
+- [ ] Evidence-linked research reports.
 
-### Safe autonomy
-- [ ] Goal manager and scheduled jobs.
-- [ ] Sandboxed local tools and resource limits.
-- [ ] Human approval for external/high-impact side effects.
-- [ ] Monitoring, cost controls and operational dashboards.
+## Stage 6 — Continual learning and self-improvement
+- [ ] Skill proposal and version registry.
+- [ ] Baseline and candidate evaluation on held-out tasks.
+- [ ] Correction dataset with provenance.
+- [ ] Training pipeline (SFT / LoRA / DPO) only when justified by verified data.
+- [ ] Candidate sandbox, regression gate, rollback and human promotion approval.
+- [ ] External feedback; self-critique alone is insufficient.
 
-A checkbox is only marked complete when implementation, tests and documentation exist. No roadmap item is implied complete by architecture diagrams alone.
+## Stage 7 — Continuous operation and autonomy
+- [ ] Managed service with graceful shutdown and scheduler.
+- [ ] Resource, token, cost and retry limits.
+- [ ] Monitoring, health checks and anomaly reporting.
+- [ ] Low-risk local actions inside a sandbox.
+- [ ] Human approval for publishing, messaging, deletion, purchases, deployment and permission changes.
+
+## Stage 8 — Multimodal and consciousness research
+- [ ] Arabic speech-to-text and text-to-speech.
+- [ ] Vision and document understanding with evidence locators.
+- [ ] Experimental tests for global broadcast, recurrence, metacognition, attention schema, agency and continuity.
+- [ ] Independent controls and adversarial tests.
+- [ ] Report evidence and uncertainty without claiming proof of phenomenal consciousness.
+
+A checkbox is complete only when implementation, tests and documentation exist.
