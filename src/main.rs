@@ -6,6 +6,7 @@ mod engine;
 mod evaluation;
 mod identity;
 mod memory;
+mod organism;
 mod scheduler;
 mod seed;
 mod task;
@@ -42,7 +43,7 @@ fn main(){
   "topology"=>{engine::print_topology();Ok(())},
   "demo"=>engine::run_demo(),
   "plan"=>{let goal=args.iter().skip(2).cloned().collect::<Vec<_>>().join(" ");if goal.trim().is_empty(){Err("اكتب الهدف بعد plan.".into())}else{engine::create_plan(&goal)}},
-  "seed"=>{if let Some(n)=args.get(2){if n.parse::<u64>().is_err(){Err("عدد الدورات غير صالح.".into())}else{env::set_var("CYCLES",n);run_seed()}}else{run_seed()}},
+  "seed"=>{if let Some(n)=args.get(2){if n.parse::<u64>().is_err(){Err("عدد الدورات غير صالح.".into())}else{env::set_var("CYCLES",n);run_seed()}}else{run_seed()}},\n  "organism"=>match args.get(2).map(String::as_str).unwrap_or("status"){\n    "status"=>organism::status(),\n    "reflect"=>organism::reflect(),\n    "cycle"=>organism::cycle(),\n    "run"=>{let n=args.get(3).and_then(|v|v.parse::<usize>().ok()).unwrap_or(1);organism::run(n)},\n    other=>Err(format!("أمر organism غير معروف: {other}"))\n  },
   "help"|"--help"|"-h"=>{help();Ok(())},
   other=>{help();Err(format!("أمر غير معروف: {other}"))}
  };
