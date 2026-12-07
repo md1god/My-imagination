@@ -508,7 +508,9 @@ impl ModelGateway {
 
     fn openrouter_free_models(&self) -> Result<Vec<String>, RequestError> {
         let bearer = format!("Bearer {}", self.config.openrouter_api_key);
-        let response = ureq::get(&format!("{OPENROUTER_BASE_URL}/models"))
+        let response = ureq::get(&format!(
+            "{OPENROUTER_BASE_URL}/models?supported_parameters=tools"
+        ))
             .set("authorization", &bearer)
             .set("user-agent", "MD1RoBoTs-FreeDiscovery/1.0")
             .timeout(Duration::from_secs(30))
@@ -535,6 +537,10 @@ impl ModelGateway {
                 }
                 let pricing = &item["pricing"];
                 if !zero_price(pricing.get("prompt")) || !zero_price(pricing.get("completion")) {
+                    return None;
+                }
+                let supported = item["supported_parameters"].as_array()?;
+                if !supported.iter().any(|value| value.as_str() == Some("tools")) {
                     return None;
                 }
                 let architecture = &item["architecture"];
