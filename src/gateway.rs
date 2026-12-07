@@ -1,11 +1,10 @@
 //! Free-first model gateway for Actions runners.
 //!
 //! Supported execution path:
-//! - OpenCode CLI 2.x, with only catalogue-verified zero-price OpenCode models.
-//!   TinyFish's keyless web-search integration and webfetch are the only allowed
-//!   tools; their completed events supply provenance-checked search evidence.
-//! - Optional OpenRouter fallback, restricted to :free variants whose
-//!   catalogue prompt and completion prices are exactly zero.
+//! - OpenCode CLI 2.x orchestrates model calls and keyless TinyFish web search.
+//!   It prefers OpenRouter :free models when the existing key is available,
+//!   otherwise OpenCode Zen -free models; both require zero input/output pricing.
+//! - Search and fetch stay inside OpenCode so their tool events retain provenance.
 //!
 //! No Anthropic, paid-model fallback, local model server, or model weights.
 
@@ -47,7 +46,8 @@ pub struct GatewayConfig {
     /// Existing OpenCode credential used for the free-model catalogue and
     /// authenticated OpenCode CLI. Never passed to other providers.
     pub opencode_api_key: String,
-    /// Optional fallback credential. Paid OpenRouter models are never selected.
+    /// Existing OpenRouter credential. Only :free models with zero input/output
+    /// prices are eligible, including when routed through OpenCode CLI.
     pub openrouter_api_key: String,
     pub model: String,
     pub max_tokens: u32,
@@ -295,22 +295,7 @@ impl ModelGateway {
         search_limit: u32,
     ) -> Result<GatewayResponse, RequestError> {
         match self.config.provider {
-            ProviderKind::OpenCodeCli => match self.request_opencode_cli(prompt, search_limit) {
-                Ok(response) => Ok(response),
-                Err(cli_error) if !self.config.openrouter_api_key.is_empty() => {
-                    eprintln!("opencode-cli unavailable: {}", cli_error.message);
-                    eprintln!("trying only zero-priced OpenRouter :free models as an unverified text fallback");
-                    self.request_openrouter_free(prompt)
-                        .map_err(|fallback| RequestError {
-                            message: format!(
-                                "فشل OpenCode CLI المجاني: {}؛ وفشل بديل OpenRouter المجاني: {}",
-                                cli_error.message, fallback.message
-                            ),
-                            retryable: cli_error.retryable || fallback.retryable,
-                        })
-                }
-                Err(error) => Err(error),
-            },
+            ProviderKind::OpenCodeCli => self.request_opencode_cli(prompt, search_limit),
             ProviderKind::OpenRouter => self.request_openrouter_free(prompt),
         }
     }
@@ -356,12 +341,21 @@ impl ModelGateway {
     }
 
     fn opencode_cli_models(&self) -> Result<Vec<String>, RequestError> {
-        let output = Command::new("timeout")
+        let mut command = Command::new("timeout");
+        command
             .args(["45", "opencode", "models"])
-            .env("OPENCODE_API_KEY", &self.config.opencode_api_key)
-            .env_remove("OPENROUTER_API_KEY")
-            .env_remove("GROQ_API_KEY")
-            .output()
+            .env_remove("GROQ_API_KEY");
+        if self.config.opencode_api_key.is_empty() {
+            command.env_remove("OPENCODE_API_KEY");
+        } else {
+            command.env("OPENCODE_API_KEY", &self.config.opencode_api_key);
+        }
+        if self.config.openrouter_api_key.is_empty() {
+            command.env_remove("OPENROUTER_API_KEY");
+        } else {
+            command.env("OPENROUTER_API_KEY", &self.config.openrouter_api_key);
+        }
+        let output = command.output()
             .map_err(|e| RequestError {
                 message: format!("تعذر تشغيل OpenCode CLI: {e}"),
                 retryable: false,
@@ -378,24 +372,7 @@ impl ModelGateway {
                 retryable: true,
             });
         }
-        let mut models = Vec::new();
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
-            let Some(entry) = line
-                .split_whitespace()
-                .find(|part| part.starts_with("opencode/"))
-            else {
-                continue;
-            };
-            let Some(id) = entry.strip_prefix("opencode/") else {
-                continue;
-            };
-            if id.ends_with("-free") {
-                if !models.iter().any(|current| current == id) {
-                    models.push(id.to_string());
-                }
-            }
-        }
-        Ok(models)
+        Ok(parse_free_cli_models(&String::from_utf8_lossy(&output.stdout)))
     }
 
     fn request_opencode_cli(
@@ -405,33 +382,49 @@ impl ModelGateway {
     ) -> Result<GatewayResponse, RequestError> {
         let cli_models = self.opencode_cli_models()?;
         let catalogue_free = self.opencode_catalog_free_models();
+        let openrouter_free: HashSet<String> = if self.config.openrouter_api_key.is_empty() {
+            HashSet::new()
+        } else {
+            self.openrouter_free_models()
+                .unwrap_or_default()
+                .into_iter()
+                .collect()
+        };
         let mut free_models: Vec<String> = cli_models
             .into_iter()
             .filter(|model| {
-                if !catalogue_free.is_empty() {
-                    catalogue_free.contains(model)
+                if let Some(id) = model.strip_prefix("opencode/") {
+                    if !catalogue_free.is_empty() {
+                        catalogue_free.contains(id)
+                    } else {
+                        id.ends_with("-free")
+                    }
+                } else if let Some(id) = model.strip_prefix("openrouter/") {
+                    openrouter_free.contains(id)
                 } else {
-                    model.ends_with("-free")
+                    false
                 }
             })
             .collect();
+        free_models.sort_by_key(|model| if model.starts_with("openrouter/") { 0 } else { 1 });
 
         if self.config.model != "auto-free" {
-            let wanted = self.config.model.trim().trim_start_matches("opencode/");
+            let wanted = self.config.model.trim();
             free_models.retain(|model| model == wanted);
         }
         let Some(model) = free_models.first() else {
             return Err(RequestError {
-                message: "لم يعرض OpenCode أي نموذج مجاني مؤكد السعر؛ رُفض اختيار نموذج مدفوع."
+                message: "لم يعرض OpenCode نموذجًا مجانيًا مؤكد السعر من OpenRouter أو OpenCode؛ رُفض اختيار نموذج مدفوع."
                     .into(),
                 retryable: false,
             });
         };
 
         let permission_config = opencode_config_content();
-        let model_arg = format!("opencode/{model}");
+        let model_arg = model.clone();
         let timeout_secs = self.config.timeout_secs.to_string();
-        let output = Command::new("timeout")
+        let mut command = Command::new("timeout");
+        command
             .args([
                 timeout_secs.as_str(),
                 "opencode",
@@ -442,12 +435,20 @@ impl ModelGateway {
                 model_arg.as_str(),
                 prompt,
             ])
-            .env("OPENCODE_API_KEY", &self.config.opencode_api_key)
-            .env_remove("OPENROUTER_API_KEY")
             .env_remove("GROQ_API_KEY")
             .env("OPENCODE_CONFIG_CONTENT", permission_config)
-            .current_dir(std::env::temp_dir())
-            .output()
+            .current_dir(std::env::temp_dir());
+        if self.config.opencode_api_key.is_empty() {
+            command.env_remove("OPENCODE_API_KEY");
+        } else {
+            command.env("OPENCODE_API_KEY", &self.config.opencode_api_key);
+        }
+        if self.config.openrouter_api_key.is_empty() {
+            command.env_remove("OPENROUTER_API_KEY");
+        } else {
+            command.env("OPENROUTER_API_KEY", &self.config.openrouter_api_key);
+        }
+        let output = command.output()
             .map_err(|e| RequestError {
                 message: format!("تعذر تنفيذ OpenCode CLI: {e}"),
                 retryable: true,
@@ -472,7 +473,14 @@ impl ModelGateway {
                 message: format!(
                     "OpenCode CLI انتهى برمز {:?}: {}",
                     output.status.code(),
-                    detail.chars().take(1_200).collect::<String>()
+                    detail
+                        .chars()
+                        .rev()
+                        .take(1_200)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect::<String>()
                 ),
                 retryable: true,
             });
@@ -488,6 +496,7 @@ impl ModelGateway {
             retryable: true,
         })?;
         response.provider = ProviderKind::OpenCodeCli.label().to_string();
+        response.model = model.clone();
         Ok(response)
     }
 
@@ -618,6 +627,24 @@ impl ModelGateway {
             retryable: true,
         })
     }
+}
+
+fn parse_free_cli_models(output: &str) -> Vec<String> {
+    let mut models = Vec::new();
+    for line in output.lines() {
+        let Some(model) = line
+            .split_whitespace()
+            .find(|part| part.starts_with("opencode/") || part.starts_with("openrouter/"))
+        else {
+            continue;
+        };
+        let eligible_suffix = (model.starts_with("opencode/") && model.ends_with("-free"))
+            || (model.starts_with("openrouter/") && model.ends_with(":free"));
+        if eligible_suffix && !models.iter().any(|current| current == model) {
+            models.push(model.to_string());
+        }
+    }
+    models
 }
 
 fn opencode_config_content() -> String {
@@ -841,7 +868,7 @@ fn parse_opencode_events(
         input_tokens: saw_usage.then_some(input_tokens),
         output_tokens: saw_usage.then_some(output_tokens),
         provider: ProviderKind::OpenCodeCli.label().to_string(),
-        model: format!("opencode/{model}"),
+        model: model.to_string(),
     })
 }
 
@@ -930,6 +957,26 @@ mod tests {
         assert!(zero_price(free["pricing"].get("prompt")));
         assert!(!funded_zero["id"].as_str().unwrap().ends_with(":free"));
         assert!(!zero_price(paid["pricing"].get("prompt")));
+    }
+
+    #[test]
+    fn cli_model_parser_keeps_only_explicitly_free_models_from_supported_providers() {
+        let models = parse_free_cli_models(
+            "opencode/deepseek-v4.1-flash-free (free)\n\
+             openrouter/particle-ai/particle-1:free\n\
+             opencode/big-pickle\n\
+             openrouter/vendor/paid-model\n\
+             openrouter/vendor/model:free\n\
+             groq/llama-3\n",
+        );
+        assert_eq!(
+            models,
+            vec![
+                "opencode/deepseek-v4.1-flash-free".to_string(),
+                "openrouter/particle-ai/particle-1:free".to_string(),
+                "openrouter/vendor/model:free".to_string()
+            ]
+        );
     }
 
     #[test]
