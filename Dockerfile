@@ -16,8 +16,17 @@ RUN mkdir -p src \
 # Application layer (skills/ is embedded with include_str! at compile time).
 COPY src ./src
 COPY skills ./skills
-RUN cargo build --release --locked \
-    && strip target/release/genesis_seed
+# Docker COPY preserves host/checkout mtimes, which can be OLDER than the
+# dummy-build fingerprints above; without this touch Cargo would wrongly
+# consider the dummy binary fresh and ship an empty main. Force recompilation
+# of the real crate, then smoke-test the binary inside the build so a stale
+# artifact can never slip through silently again.
+RUN rm -f target/release/genesis_seed target/release/genesis_seed.d \
+    && touch src/*.rs skills/*.md \
+    && cargo build --release --locked \
+    && strip target/release/genesis_seed \
+    && mkdir -p /tmp/smoke \
+    && (cd /tmp/smoke && /build/target/release/genesis_seed organism status | grep -q "الكيان")
 
 FROM debian:12.11-slim@sha256:b1a741487078b369e78119849663d7f1a5341ef2768798f7b7406c4240f86aef
 RUN apt-get update \
