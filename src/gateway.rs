@@ -1,9 +1,9 @@
 //! Free-first model gateway for Actions runners.
 //!
 //! Supported execution path:
-//! - OpenCode CLI, with only catalogue-verified zero-price OpenCode models.
-//!   Its websearch/webfetch tool events are captured and become the only
-//!   eligible source of search URLs and fetched-page text.
+//! - OpenCode CLI 2.x, with only catalogue-verified zero-price OpenCode models.
+//!   TinyFish's keyless web-search integration and webfetch are the only allowed
+//!   tools; their completed events supply provenance-checked search evidence.
 //! - Optional OpenRouter fallback, restricted to :free variants whose
 //!   catalogue prompt and completion prices are exactly zero.
 //!
@@ -44,8 +44,8 @@ impl ProviderKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewayConfig {
     pub provider: ProviderKind,
-    /// Used only for the OpenCode model-price catalogue request. It is
-    /// removed from the child CLI environment to prefer OpenCode's free CLI.
+    /// Existing OpenCode credential used for the free-model catalogue and
+    /// authenticated OpenCode CLI. Never passed to other providers.
     pub opencode_api_key: String,
     /// Optional fallback credential. Paid OpenRouter models are never selected.
     pub openrouter_api_key: String,
@@ -359,7 +359,7 @@ impl ModelGateway {
     fn opencode_cli_models(&self) -> Result<Vec<String>, RequestError> {
         let output = Command::new("timeout")
             .args(["45", "opencode", "models", "opencode"])
-            .env_remove("OPENCODE_API_KEY")
+            .env("OPENCODE_API_KEY", &self.config.opencode_api_key)
             .env_remove("OPENROUTER_API_KEY")
             .env_remove("GROQ_API_KEY")
             .output()
@@ -424,14 +424,7 @@ impl ModelGateway {
             });
         };
 
-        let permission_config = json!({
-            "permission": {
-                "*": "deny",
-                "websearch": "allow",
-                "webfetch": "allow"
-            }
-        })
-        .to_string();
+        let permission_config = opencode_config_content();
         let model_arg = format!("opencode/{model}");
         let timeout_secs = self.config.timeout_secs.to_string();
         let output = Command::new("timeout")
@@ -445,10 +438,9 @@ impl ModelGateway {
                 model_arg.as_str(),
                 prompt,
             ])
-            .env_remove("OPENCODE_API_KEY")
+            .env("OPENCODE_API_KEY", &self.config.opencode_api_key)
             .env_remove("OPENROUTER_API_KEY")
             .env_remove("GROQ_API_KEY")
-            .env("OPENCODE_ENABLE_EXA", "1")
             .env("OPENCODE_CONFIG_CONTENT", permission_config)
             .current_dir(std::env::temp_dir())
             .output()
@@ -608,6 +600,21 @@ impl ModelGateway {
             retryable: true,
         })
     }
+}
+
+fn opencode_config_content() -> String {
+    json!({
+        "$schema": "https://opencode.ai/config.json",
+        "websearch": {
+            "provider": "tinyfish"
+        },
+        "permissions": [
+            { "action": "*", "resource": "*", "effect": "deny" },
+            { "action": "websearch", "resource": "*", "effect": "allow" },
+            { "action": "webfetch", "resource": "*", "effect": "allow" }
+        ]
+    })
+    .to_string()
 }
 
 fn zero_price(value: Option<&Value>) -> bool {
@@ -905,6 +912,20 @@ mod tests {
         assert!(zero_price(free["pricing"].get("prompt")));
         assert!(!funded_zero["id"].as_str().unwrap().ends_with(":free"));
         assert!(!zero_price(paid["pricing"].get("prompt")));
+    }
+
+    #[test]
+    fn opencode_config_uses_keyless_tinyfish_and_allows_only_web_tools() {
+        let config: Value = serde_json::from_str(&opencode_config_content()).unwrap();
+        assert_eq!(config["websearch"]["provider"], "tinyfish");
+        let rules = config["permissions"].as_array().unwrap();
+        assert_eq!(rules.len(), 3);
+        assert_eq!(rules[0]["action"], "*");
+        assert_eq!(rules[0]["effect"], "deny");
+        assert_eq!(rules[1]["action"], "websearch");
+        assert_eq!(rules[1]["effect"], "allow");
+        assert_eq!(rules[2]["action"], "webfetch");
+        assert_eq!(rules[2]["effect"], "allow");
     }
 
     #[test]
