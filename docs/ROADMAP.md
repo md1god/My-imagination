@@ -15,6 +15,11 @@ Checkboxes represent repository implementation, tests and documentation—not as
 - [x] CLI commands for status, topology, planning, demo and organism runtime.
 - [x] GitHub Actions Rust test workflow.
 
+## Security hardening — completed 2026-12-07
+- [x] Retire the hourly workflow that ran the legacy generator and pushed arbitrary workspace changes directly to main.
+- [x] Add `cargo fmt --check` to Rust CI alongside locked tests.
+- [ ] Observe a green run of the updated CI workflow; the pre-change green run does not cover the new formatting step.
+
 ## Stage 1 — Stabilize foundation
 - [ ] Verify current CI is green after latest skill integration.
 - [ ] Add integration tests for state persistence and malformed episode recovery.
