@@ -6,10 +6,26 @@ council_count = 33
 agents_per_council = 3
 
 [provider]
+# The running binary is configured exclusively through environment variables
+# (see src/gateway.rs); this file is documentation, never a secret store.
+# Never place real API keys in this file or in git.
+#
+# MD1_PROVIDER      anthropic (default) | openai-compatible
+# MD1_API_KEY       preferred key for the selected provider
+# MODEL_API_KEY     generic fallback key
+# ANTHROPIC_API_KEY legacy Anthropic key (still supported)
+# OPENAI_API_KEY    key for openai-compatible providers
+# MD1_MODEL         model override (legacy: CLAUDE_MODEL / MODEL_NAME)
+# MD1_BASE_URL      provider base URL override
+# MD1_MAX_TOKENS    per-cycle output cap, clamped 128..8192 (default 1024)
+# MD1_TIMEOUT_SECS  per-request timeout, clamped 5..300 (default 60)
+# MD1_MAX_RETRIES   extra attempts on transient errors, clamped 0..3 (default 1)
+#
+# With no key at all, `organism cycle/run` performs an explicit offline
+# local-check cycle and makes no cloud call.
 name = "anthropic"
 model_env = "CLAUDE_MODEL"
 api_key_env = "ANTHROPIC_API_KEY"
-# Never place real API keys in this file.
 
 [memory]
 identity_path = "identity.json"

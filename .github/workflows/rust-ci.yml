@@ -19,7 +19,7 @@ jobs:
         with:
           components: rustfmt
       - name: Check formatting
-        run: cargo fmt --check
+        run: cargo fmt --all --check
 
   test:
     runs-on: ubuntu-latest
@@ -27,5 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check locked dependency graph
+        run: cargo check --locked
       - name: Test locked dependency graph
         run: cargo test --locked

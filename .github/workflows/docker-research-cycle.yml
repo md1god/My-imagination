@@ -1,5 +1,12 @@
 name: Docker Research Cycle
 
+# Bounded autonomous cycle: build the runtime image, run ONE organism cycle
+# inside Docker (cloud inference only when a provider key is configured,
+# otherwise an explicit offline local-check cycle), then persist only the
+# organism state/episode log through a separate least-privilege job.
+# GitHub-hosted runners are not a 24/7 daemon: each run resumes from the
+# last committed organism/state.json + organism/episodes.jsonl.
+
 on:
   workflow_dispatch:
   schedule:
@@ -16,49 +23,69 @@ jobs:
   research:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    outputs:
-      ran: ${{ steps.api.outputs.enabled }}
     steps:
-      - name: Checkout main
+      - name: Checkout main (read-only, no persisted credentials)
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Check whether the model API key is configured
+      - name: Check whether any model API key is configured
         id: api
         shell: bash
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+          MD1_API_KEY: ${{ secrets.MD1_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
-          if [[ -n "$ANTHROPIC_API_KEY" ]]; then
+          if [[ -n "$ANTHROPIC_API_KEY" || -n "$MODEL_API_KEY" || -n "$MD1_API_KEY" || -n "$OPENAI_API_KEY" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Model API key configured: scheduled cycle will use cloud inference."
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Research cycle skipped: add ANTHROPIC_API_KEY in repository Actions secrets to enable model calls."
+            echo "::notice::No model API key configured: running offline local-check cycle (no cloud call)."
           fi
 
       - name: Build isolated runtime image
-        if: steps.api.outputs.enabled == 'true'
         run: docker build --pull --tag md1-imagination:ci .
 
       - name: Prepare persistent state directory
-        if: steps.api.outputs.enabled == 'true'
         run: mkdir -p organism
 
-      - name: Run one bounded research and reflection cycle
-        if: steps.api.outputs.enabled == 'true'
+      - name: Run one bounded research and reflection cycle in Docker
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+          MD1_API_KEY: ${{ secrets.MD1_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          MD1_PROVIDER: ${{ vars.MODEL_PROVIDER }}
+          MD1_MODEL: ${{ vars.MODEL_NAME }}
           CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          MD1_BASE_URL: ${{ vars.MODEL_BASE_URL }}
         shell: bash
         run: |
+          network_args=()
+          if [[ "${{ steps.api.outputs.enabled }}" != "true" ]]; then
+            # Defense in depth: without credentials the container gets no
+            # network at all; the program records an offline-check episode.
+            network_args=(--network none)
+          fi
           docker run --rm \
             --user "$(id -u):$(id -g)" \
+            "${network_args[@]}" \
             --mount "type=bind,source=$GITHUB_WORKSPACE/organism,target=/app/organism" \
             --env ANTHROPIC_API_KEY \
+            --env MODEL_API_KEY \
+            --env MD1_API_KEY \
+            --env OPENAI_API_KEY \
+            --env MD1_PROVIDER \
+            --env MD1_MODEL \
             --env CLAUDE_MODEL \
+            --env MD1_BASE_URL \
             md1-imagination:ci organism run 1
 
       - name: Upload state for the isolated persistence job
-        if: steps.api.outputs.enabled == 'true' && success()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: organism-state
@@ -68,9 +95,9 @@ jobs:
 
   persist:
     needs: research
-    if: needs.research.outputs.ran == 'true' && needs.research.result == 'success'
+    if: needs.research.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
       actions: read
@@ -79,12 +106,72 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
 
       - name: Download state produced by the research container
         uses: actions/download-artifact@v4
         with:
           name: organism-state
           path: organism
+
+      - name: Validate state files before persisting
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+
+          limits = {
+              "organism/state.json": 1_000_000,
+              "organism/episodes.jsonl": 10_000_000,
+          }
+          patterns = [re.compile(r"sk-(ant|proj)-[A-Za-z0-9_-]{8,}")]
+          for path, limit in limits.items():
+              if os.path.islink(path):
+                  fail(f"{path} is a symlink; refusing to persist")
+              if not os.path.isfile(path):
+                  fail(f"{path} is missing or not a regular file")
+              size = os.path.getsize(path)
+              if size > limit:
+                  fail(f"{path} size {size} exceeds limit {limit}")
+
+          try:
+              state = json.load(open("organism/state.json", encoding="utf-8"))
+          except Exception as exc:
+              fail(f"organism/state.json is not valid JSON: {exc}")
+          for key in ("name", "cycles", "goals", "operating_limits"):
+              if key not in state:
+                  fail(f"organism/state.json missing required key: {key}")
+          if not isinstance(state["cycles"], int) or state["cycles"] < 0:
+              fail("organism/state.json cycles must be a non-negative integer")
+
+          required = {"timestamp_unix", "cycle", "kind", "goal", "observation",
+                      "reflection", "queries", "provenance_note"}
+          count = 0
+          with open("organism/episodes.jsonl", encoding="utf-8") as handle:
+              for lineno, line in enumerate(handle, start=1):
+                  if not line.strip():
+                      continue
+                  count += 1
+                  try:
+                      episode = json.loads(line)
+                  except Exception as exc:
+                      fail(f"episodes.jsonl line {lineno} is not valid JSON: {exc}")
+                  missing = required - set(episode.keys())
+                  if missing:
+                      fail(f"episodes.jsonl line {lineno} missing keys: {sorted(missing)}")
+
+          for path in limits:
+              text = open(path, encoding="utf-8").read()
+              for pattern in patterns:
+                  if pattern.search(text):
+                      fail(f"{path} appears to contain an API key; refusing to persist")
+
+          print(f"validation ok: state cycles={state['cycles']}, episodes={count}")
+          PY
 
       - name: Persist only organism state and episode memory
         shell: bash
@@ -96,5 +183,9 @@ jobs:
             echo "No organism state changes to persist."
             exit 0
           fi
-          git commit -m "chore(organism): persist autonomous research cycle"
+          # State-only commit: [skip ci] prevents a fruitless Rust CI run;
+          # this workflow has no push trigger, so no loop can form.
+          git commit -m "chore(organism): persist research cycle state [skip ci]"
+          git fetch origin main
+          git rebase origin/main
           git push origin HEAD:main
