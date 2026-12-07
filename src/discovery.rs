@@ -683,30 +683,32 @@ mod tests {
 
     #[test]
     fn evidence_must_match_a_real_search_result_url() {
-        let model_evidence = vec![
-            sourced_evidence("موقع مزعوم", "https://fake.example.org/article", true),
-            sourced_evidence("عنوان قديم", "https://real.example.org/story", true),
-        ];
+        let url = "https://real.example.org/story";
+        let quote = "توضح الصفحة أن التجربة أُجريت في عام 2024 وفق بروتوكول منشور.";
         let returned = vec![WebSearchResult {
             title: "العنوان الذي أعاده البحث".into(),
-            url: "https://real.example.org/story".into(),
+            url: url.into(),
         }];
         let fetched = vec![WebFetchResult {
             title: "عنوان الصفحة الأصلية".into(),
-            url: "https://real.example.org/story".into(),
-            text: "توضح الصفحة أن التجربة أُجريت في عام 2024 وفق بروتوكول منشور.".into(),
+            url: url.into(),
+            text: quote.into(),
         }];
-        let mut evidence = sourced_evidence(
-            "عنوان غير موثوق",
-            "https://real.example.org/story",
-            true,
-        );
-        evidence.excerpt_or_note =
-            "توضح الصفحة أن التجربة أُجريت في عام 2024 وفق بروتوكول منشور.".into();
+        assert_eq!(canonical_https_url(url).as_deref(), Some(url));
+        assert!(normalize_for_quote_match(quote).chars().count() >= 24);
+        assert!(normalize_for_quote_match(quote)
+            .contains(&normalize_for_quote_match(quote)));
+        let evidence = Evidence {
+            source: "عنوان غير موثوق".into(),
+            locator: url.into(),
+            excerpt_or_note: quote.into(),
+            supports_claim: true,
+            independently_verified: false,
+        };
         let accepted = retain_search_result_evidence(vec![evidence], &returned, &fetched);
         assert_eq!(accepted.len(), 1);
         assert_eq!(accepted[0].source, "عنوان الصفحة الأصلية");
-        assert_eq!(accepted[0].locator, "https://real.example.org/story");
+        assert_eq!(accepted[0].locator, url);
         assert!(accepted[0].excerpt_or_note.contains("اقتباس مطابق"));
     }
 
