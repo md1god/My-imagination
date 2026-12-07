@@ -18,7 +18,7 @@ Rust-based evidence-first research framework. It is software infrastructure, not
 | discovery | Hypothesis, supporting/counter evidence, verdict |
 | evaluation | Transparent minimum evidence metrics |
 | audit | Append-only JSONL event log |
-| identity | Persistent identity and principles |
+| identity | Persistent identity and principles |\n| organism | Persistent self-model, bounded goals, research cycles and reflection episodes |
 | tools | Permission policy |
 | brain / seed / memory | Existing Anthropic search adapter and Genesis Seed memory |
 
@@ -52,5 +52,5 @@ Never store API keys in repository files.
 - 99 are logical agents, not independent live LLM processes.
 - The current task command plans and routes work locally; it does not execute web research.
 - Anthropic web search remains available through the legacy seed command.
-- Citation normalization, semantic memory, voice, vision, autonomous training and UI remain roadmap work.
+- The organism loop is bounded and manually invoked; it is not a continuously running service.\n- Its self-model and reflection are computational state/log analysis, not evidence of subjective experience.\n- Citation normalization, semantic memory, voice, vision, autonomous training and UI remain roadmap work.
 - Identity is application state, not subjective experience.
