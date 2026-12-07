@@ -223,12 +223,21 @@ pub struct WebSearchResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebFetchResult {
+    pub title: String,
+    pub url: String,
+    /// Plain-text document content returned by Anthropic's web_fetch tool.
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewayResponse {
     pub text: String,
     pub queries: Vec<String>,
     /// URLs returned by Anthropic's actual web_search tool result blocks.
     /// URLs mentioned only in generated text are deliberately not included.
     pub web_search_results: Vec<WebSearchResult>,
+    pub web_fetch_results: Vec<WebFetchResult>,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub provider: String,
@@ -367,6 +376,13 @@ impl ModelGateway {
                     "type": "web_search_20250305",
                     "name": "web_search",
                     "max_uses": search_limit.clamp(1, 10)
+                },
+                {
+                    "type": "web_fetch_20250910",
+                    "name": "web_fetch",
+                    "max_uses": search_limit.clamp(1, 10),
+                    "citations": { "enabled": true },
+                    "max_content_tokens": 12000
                 }
             ],
             "messages": [
@@ -385,6 +401,7 @@ impl ModelGateway {
         let mut answer = String::new();
         let mut queries: Vec<String> = Vec::new();
         let mut web_search_results: Vec<WebSearchResult> = Vec::new();
+        let mut web_fetch_results: Vec<WebFetchResult> = Vec::new();
         if let Some(blocks) = parsed["content"].as_array() {
             for block in blocks {
                 match block["type"].as_str() {
@@ -410,8 +427,7 @@ impl ModelGateway {
                                     continue;
                                 }
                                 let title = item["title"].as_str().unwrap_or_default().trim();
-                                if url.is_empty()
-                                    || web_search_results.iter().any(|r| r.url == url)
+                                if url.is_empty() || web_search_results.iter().any(|r| r.url == url)
                                 {
                                     continue;
                                 }
@@ -421,6 +437,36 @@ impl ModelGateway {
                                 });
                             }
                         }
+                    }
+                    Some("web_fetch_tool_result") => {
+                        let fetched = &block["content"];
+                        if fetched["type"].as_str() != Some("web_fetch_result") {
+                            continue;
+                        }
+                        let url = fetched["url"].as_str().unwrap_or_default().trim();
+                        if !url.starts_with("https://") {
+                            continue;
+                        }
+                        let document = &fetched["content"];
+                        let text = document["source"]["data"]
+                            .as_str()
+                            .or_else(|| document["text"].as_str())
+                            .unwrap_or_default()
+                            .trim();
+                        if text.is_empty()
+                            || web_fetch_results.iter().any(|r| r.url == url)
+                        {
+                            continue;
+                        }
+                        web_fetch_results.push(WebFetchResult {
+                            title: document["title"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .trim()
+                                .to_string(),
+                            url: url.to_string(),
+                            text: text.to_string(),
+                        });
                     }
                     _ => {}
                 }
@@ -436,6 +482,7 @@ impl ModelGateway {
             text: answer.trim().to_string(),
             queries,
             web_search_results,
+            web_fetch_results,
             input_tokens: parsed["usage"]["input_tokens"].as_u64(),
             output_tokens: parsed["usage"]["output_tokens"].as_u64(),
             provider: self.config.provider.label().to_string(),
@@ -476,6 +523,7 @@ impl ModelGateway {
             text: answer,
             queries: Vec::new(),
             web_search_results: Vec::new(),
+            web_fetch_results: Vec::new(),
             input_tokens: parsed["usage"]["prompt_tokens"].as_u64(),
             output_tokens: parsed["usage"]["completion_tokens"].as_u64(),
             provider: self.config.provider.label().to_string(),

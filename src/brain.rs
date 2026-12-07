@@ -6,12 +6,13 @@
 //! the persistent organism can run explicit offline local-check cycles when
 //! no cloud credentials are configured.
 
-use crate::gateway::{GatewayResponse, ModelGateway, WebSearchResult};
+use crate::gateway::{GatewayResponse, ModelGateway, WebFetchResult, WebSearchResult};
 
 pub struct ResearchResult {
     pub answer: String,
     pub queries: Vec<String>,
     pub web_search_results: Vec<WebSearchResult>,
+    pub web_fetch_results: Vec<WebFetchResult>,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub provider: String,
@@ -69,6 +70,7 @@ impl Brain {
             answer: response.text,
             queries: response.queries,
             web_search_results: response.web_search_results,
+            web_fetch_results: response.web_fetch_results,
             input_tokens: response.input_tokens,
             output_tokens: response.output_tokens,
             provider: response.provider,

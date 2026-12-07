@@ -441,8 +441,9 @@ pub fn cycle() -> Result<(), String> {
         queries: report.search_queries.clone(),
         provenance_note: if report.search_result_count > 0 {
             format!(
-                "{provenance_note} نتائج بحث فعلية مستلمة: {}؛ روابط الأدلة المقبولة مقتصرة على هذه النتائج.",
-                report.search_result_count
+                "{provenance_note} نتائج البحث: {}؛ الصفحات المسترجعة: {}؛ لا تُقبل الأدلة إلا باقتباس مطابق للنص المسترجع.",
+                report.search_result_count,
+                report.fetched_page_count
             )
         } else {
             provenance_note

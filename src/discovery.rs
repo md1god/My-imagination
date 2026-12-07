@@ -4,7 +4,7 @@
 //! operational discovery engine that writes into the semantic memory.
 
 use crate::brain::Brain;
-use crate::gateway::WebSearchResult;
+use crate::gateway::{WebFetchResult, WebSearchResult};
 use crate::semantic_memory::{
     jaccard, normalize_text, token_set, KnowledgeDraft, KnowledgeKind, SemanticMemory,
     VerificationStatus, UNSOURCED_MAX_CONFIDENCE, UNSOURCED_SOURCE,
@@ -280,6 +280,7 @@ pub struct DiscoveryReport {
     pub hypothesis_claim: String,
     pub search_queries: Vec<String>,
     pub search_result_count: usize,
+    pub fetched_page_count: usize,
     pub outcome: DiscoveryOutcome,
     pub rationale: Vec<String>,
     pub support_count: usize,
@@ -322,11 +323,14 @@ fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
 
 /// Keep only evidence whose HTTPS URL was actually returned by the provider's
 /// web-search tool. A URL invented in model prose is not a source.
+/// Accept evidence only when its HTTPS URL was returned by search AND
+/// the submitted quotation appears in the fetched page text.
 fn retain_search_result_evidence(
     items: Vec<Evidence>,
     search_results: &[WebSearchResult],
+    fetched_pages: &[WebFetchResult],
 ) -> Vec<Evidence> {
-    let allowed: HashSet<String> = search_results
+    let searched: HashSet<String> = search_results
         .iter()
         .filter_map(|item| canonical_https_url(&item.url))
         .collect();
@@ -334,24 +338,38 @@ fn retain_search_result_evidence(
         .into_iter()
         .filter_map(|mut item| {
             let canonical = canonical_https_url(&item.locator)?;
-            if !allowed.contains(&canonical) {
+            if !searched.contains(&canonical) {
+                return None;
+            }
+            let page = fetched_pages.iter().find(|page| {
+                canonical_https_url(&page.url).as_deref() == Some(canonical.as_str())
+            })?;
+            let quote = normalize_for_quote_match(&item.excerpt_or_note);
+            let page_text = normalize_for_quote_match(&page.text);
+            if quote.chars().count() < 24 || !page_text.contains(&quote) {
                 return None;
             }
             item.locator = canonical;
-            item.excerpt_or_note = format!(
-                "ملخص مولّد غير متحقق من نص الصفحة: {}",
-                item.excerpt_or_note
-            );
-            if let Some(result) = search_results.iter().find(|r| {
+            if !page.title.trim().is_empty() {
+                item.source = page.title.trim().to_string();
+            } else if let Some(result) = search_results.iter().find(|r| {
                 canonical_https_url(&r.url).as_deref() == Some(item.locator.as_str())
             }) {
                 if !result.title.trim().is_empty() {
                     item.source = result.title.trim().to_string();
                 }
             }
+            item.excerpt_or_note = format!("اقتباس مطابق لنص الصفحة المسترجع: {}", item.excerpt_or_note);
             Some(item)
         })
         .collect()
+}
+
+fn normalize_for_quote_match(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 fn canonical_https_url(raw: &str) -> Option<String> {
@@ -400,6 +418,7 @@ pub fn explore(
     let mut used_output_tokens: Option<u64> = None;
     let mut search_queries: Vec<String> = Vec::new();
     let mut search_result_count = 0usize;
+    let mut fetched_page_count = 0usize;
     let (support, counter, alternatives, parsed_questions, used_cloud, search_backed) = match brain
     {
         Some(brain) if searches_cap > 0 => {
@@ -411,29 +430,33 @@ pub fn explore(
                      معيار التفنيد: دليلان مستقلان موثقان يناقضان الفرضية، أو غياب مصادر أولية، يجعلان النتيجة غير محسومة.\n\n\
                      أجب بنص JSON فقط دون أي نص خارجه، بالمخطط التالي:\n\
                      {{\"answer_summary\":\"...\",\"supporting_evidence\":[{{\"source\":\"...\",\"url\":\"https://...\",\"note\":\"...\"}}],\"counter_evidence\":[{{\"source\":\"...\",\"url\":\"https://...\",\"note\":\"...\"}}],\"alternative_explanations\":[\"...\"],\"open_questions\":[\"...\"]}}\n\
-                     قواعد صارمة: لا تختلق روابط أو مصادر؛ اترك url فارغًا إن لم يوجد مصدر فعلي؛ افصل اقتباس المصدر عن تفسيرك؛ ابحث فعليًا عن أدلة مضادة وتفسيرات بديلة؛ لا تدّع الوعي أو المشاعر؛ أخرج ما لا تعرفه صراحة.\n\
-                     لا تستخدم أكثر من {searches_cap} عمليات بحث ويب في هذه الدورة."
+                     قواعد صارمة: لا تختلق روابط أو مصادر؛ استخدم web_fetch لجلب صفحات المصادر التي عثرت عليها عبر البحث؛ لا تذكر أي دليل إلا إذا كان اقتباسًا حرفيًا متصلًا لا يقل عن 24 حرفًا من نص صفحة جرى جلبها؛ اكتب في note الاقتباس الحرفي فقط دون تلخيص أو ترجمة؛ رابط الصفحة يجب أن يطابق نتيجة البحث والجلب؛ اترك الأدلة فارغة إذا لم ينجح الجلب أو لم تجد اقتباسًا مطابقًا؛ افصل تفسيرك عن الاقتباس في answer_summary؛ ابحث عن أدلة مضادة وتفسيرات بديلة؛ لا تدّع الوعي أو المشاعر؛ أخرج ما لا تعرفه صراحة.\n\
+                     لا تستخدم أكثر من {searches_cap} عملية بحث ولا أكثر من {searches_cap} عملية جلب صفحات في هذه الدورة."
                 );
             let result = brain.research_with_search_limit(&prompt, searches_cap)?;
             used_input_tokens = result.input_tokens;
             used_output_tokens = result.output_tokens;
             search_queries = result.queries.clone();
             search_result_count = result.web_search_results.len();
+            fetched_page_count = result.web_fetch_results.len();
             match extract_json_object(&result.answer) {
                 Some(parsed) => {
                     let support = retain_search_result_evidence(
                         parse_evidence_list(&parsed["supporting_evidence"], true),
                         &result.web_search_results,
+                        &result.web_fetch_results,
                     );
                     let counter = retain_search_result_evidence(
                         parse_evidence_list(&parsed["counter_evidence"], false),
                         &result.web_search_results,
+                        &result.web_fetch_results,
                     );
                     let alternatives = parse_string_list(&parsed["alternative_explanations"]);
                     let questions = parse_string_list(&parsed["open_questions"]);
                     // A provider name alone is not proof that web search ran.
                     // Require actual web_search_tool_result URLs in the response.
-                    let search_backed = !result.web_search_results.is_empty();
+                    let search_backed = !result.web_search_results.is_empty()
+                        && !result.web_fetch_results.is_empty();
                     (
                         support,
                         counter,
@@ -546,6 +569,7 @@ pub fn explore(
         hypothesis_claim,
         search_queries,
         search_result_count,
+        fetched_page_count,
         outcome,
         rationale,
         support_count: support.len(),
@@ -665,11 +689,24 @@ mod tests {
             title: "العنوان الذي أعاده البحث".into(),
             url: "https://real.example.org/story".into(),
         }];
-        let accepted = retain_search_result_evidence(model_evidence, &returned);
+        let fetched = vec![WebFetchResult {
+            title: "عنوان الصفحة الأصلية".into(),
+            url: "https://real.example.org/story".into(),
+            text: "توضح الصفحة أن التجربة أُجريت في عام 2024 وفق بروتوكول منشور.".into(),
+        }];
+        let model_evidence = vec![
+            sourced_evidence(
+                "عنوان غير موثوق",
+                "https://real.example.org/story",
+                true,
+            ),
+        ];
+        let accepted =
+            retain_search_result_evidence(model_evidence, &returned, &fetched);
         assert_eq!(accepted.len(), 1);
-        assert_eq!(accepted[0].source, "العنوان الذي أعاده البحث");
+        assert_eq!(accepted[0].source, "عنوان الصفحة الأصلية");
         assert_eq!(accepted[0].locator, "https://real.example.org/story");
-        assert!(accepted[0].excerpt_or_note.contains("غير متحقق"));
+        assert!(accepted[0].excerpt_or_note.contains("اقتباس مطابق"));
     }
 
     #[test]
@@ -688,7 +725,45 @@ mod tests {
                 url: "https://example.org/a".into(),
             },
         ];
-        assert!(retain_search_result_evidence(model_evidence, &returned).is_empty());
+        assert!(retain_search_result_evidence(model_evidence, &returned, &[]).is_empty());
+    }
+
+    #[test]
+    fn fabricated_or_inexact_quotes_are_rejected() {
+        let searched = vec![WebSearchResult {
+            title: "مصدر".into(),
+            url: "https://source.example.org/page".into(),
+        }];
+        let fetched = vec![WebFetchResult {
+            title: "مصدر".into(),
+            url: "https://source.example.org/page".into(),
+            text: "النص الأصلي يحتوي على معلومة محددة يمكن التحقق منها.".into(),
+        }];
+        let fabricated = vec![sourced_evidence(
+            "مصدر",
+            "https://source.example.org/page",
+            true,
+        )];
+        assert!(retain_search_result_evidence(fabricated, &searched, &fetched).is_empty());
+    }
+
+    #[test]
+    fn fetched_page_must_match_a_search_result() {
+        let searched = vec![WebSearchResult {
+            title: "نتيجة بحث".into(),
+            url: "https://search.example.org/page".into(),
+        }];
+        let fetched = vec![WebFetchResult {
+            title: "صفحة أخرى".into(),
+            url: "https://other.example.org/page".into(),
+            text: "اقتباس حرفي طويل بما يكفي لاختبار المطابقة هنا.".into(),
+        }];
+        let evidence = vec![sourced_evidence(
+            "صفحة أخرى",
+            "https://other.example.org/page",
+            true,
+        )];
+        assert!(retain_search_result_evidence(evidence, &searched, &fetched).is_empty());
     }
 
     #[test]
