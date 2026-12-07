@@ -1,0 +1,100 @@
+name: Docker Research Cycle
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: md1-imagination-research-cycle
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      ran: ${{ steps.api.outputs.enabled }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Check whether the model API key is configured
+        id: api
+        shell: bash
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [[ -n "$ANTHROPIC_API_KEY" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Research cycle skipped: add ANTHROPIC_API_KEY in repository Actions secrets to enable model calls."
+          fi
+
+      - name: Build isolated runtime image
+        if: steps.api.outputs.enabled == 'true'
+        run: docker build --pull --tag md1-imagination:ci .
+
+      - name: Prepare persistent state directory
+        if: steps.api.outputs.enabled == 'true'
+        run: mkdir -p organism
+
+      - name: Run one bounded research and reflection cycle
+        if: steps.api.outputs.enabled == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+        shell: bash
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/organism,target=/app/organism" \
+            --env ANTHROPIC_API_KEY \
+            --env CLAUDE_MODEL \
+            md1-imagination:ci organism run 1
+
+      - name: Upload state for the isolated persistence job
+        if: steps.api.outputs.enabled == 'true' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: organism-state
+          path: organism/
+          if-no-files-found: error
+          retention-days: 7
+
+  persist:
+    needs: research
+    if: needs.research.outputs.ran == 'true' && needs.research.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout latest main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download state produced by the research container
+        uses: actions/download-artifact@v4
+        with:
+          name: organism-state
+          path: organism
+
+      - name: Persist only organism state and episode memory
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add organism/state.json organism/episodes.jsonl
+          if git diff --cached --quiet; then
+            echo "No organism state changes to persist."
+            exit 0
+          fi
+          git commit -m "chore(organism): persist autonomous research cycle"
+          git push origin HEAD:main
