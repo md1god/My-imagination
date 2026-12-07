@@ -453,9 +453,7 @@ impl ModelGateway {
                             .or_else(|| document["text"].as_str())
                             .unwrap_or_default()
                             .trim();
-                        if text.is_empty()
-                            || web_fetch_results.iter().any(|r| r.url == url)
-                        {
+                        if text.is_empty() || web_fetch_results.iter().any(|r| r.url == url) {
                             continue;
                         }
                         web_fetch_results.push(WebFetchResult {

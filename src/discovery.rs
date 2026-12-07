@@ -352,14 +352,16 @@ fn retain_search_result_evidence(
             item.locator = canonical;
             if !page.title.trim().is_empty() {
                 item.source = page.title.trim().to_string();
-            } else if let Some(result) = search_results.iter().find(|r| {
-                canonical_https_url(&r.url).as_deref() == Some(item.locator.as_str())
-            }) {
+            } else if let Some(result) = search_results
+                .iter()
+                .find(|r| canonical_https_url(&r.url).as_deref() == Some(item.locator.as_str()))
+            {
                 if !result.title.trim().is_empty() {
                     item.source = result.title.trim().to_string();
                 }
             }
-            item.excerpt_or_note = format!("اقتباس مطابق لنص الصفحة المسترجع: {}", item.excerpt_or_note);
+            item.excerpt_or_note =
+                format!("اقتباس مطابق لنص الصفحة المسترجع: {}", item.excerpt_or_note);
             Some(item)
         })
         .collect()
@@ -694,15 +696,14 @@ mod tests {
             url: "https://real.example.org/story".into(),
             text: "توضح الصفحة أن التجربة أُجريت في عام 2024 وفق بروتوكول منشور.".into(),
         }];
-        let model_evidence = vec![
-            sourced_evidence(
-                "عنوان غير موثوق",
-                "https://real.example.org/story",
-                true,
-            ),
-        ];
-        let accepted =
-            retain_search_result_evidence(model_evidence, &returned, &fetched);
+        let mut evidence = sourced_evidence(
+            "عنوان غير موثوق",
+            "https://real.example.org/story",
+            true,
+        );
+        evidence.excerpt_or_note =
+            "توضح الصفحة أن التجربة أُجريت في عام 2024 وفق بروتوكول منشور.".into();
+        let accepted = retain_search_result_evidence(vec![evidence], &returned, &fetched);
         assert_eq!(accepted.len(), 1);
         assert_eq!(accepted[0].source, "عنوان الصفحة الأصلية");
         assert_eq!(accepted[0].locator, "https://real.example.org/story");
