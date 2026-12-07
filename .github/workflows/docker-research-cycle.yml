@@ -83,13 +83,19 @@ jobs:
             --env CLAUDE_MODEL \
             --env MD1_BASE_URL \
             md1-imagination:ci organism run 1
+          echo "--- organism directory after container run ---"
+          ls -la organism
+          test -f organism/state.json && test -f organism/episodes.jsonl \
+            || { echo "::error::organism state files missing after container run"; exit 1; }
 
       - name: Upload state for the isolated persistence job
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: organism-state
-          path: organism/
+          path: |
+            organism/state.json
+            organism/episodes.jsonl
           if-no-files-found: error
           retention-days: 7
 
