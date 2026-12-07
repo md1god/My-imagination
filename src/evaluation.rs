@@ -25,4 +25,19 @@ pub fn evaluate(task_id:&str,question:&str,claim:&str,support:usize,counter:usiz
 }
 
 #[cfg(test)]
-]
+mod tests{
+    use super::*;
+    #[test]
+    fn evidence_free_claim_is_unresolved(){
+        assert_eq!(evaluate("t","q","c",0,0,0).verdict,"UNRESOLVED");
+    }
+    #[test]
+    fn independent_evidence_is_required_for_yes(){
+        assert_eq!(evaluate("t","q","c",2,0,1).verdict,"UNRESOLVED");
+        assert_eq!(evaluate("t","q","c",2,0,2).verdict,"YES");
+    }
+    #[test]
+    fn conflicting_evidence_is_partial(){
+        assert_eq!(evaluate("t","q","c",1,1,2).verdict,"PARTIALLY");
+    }
+}
