@@ -10,11 +10,7 @@
 //! No Anthropic, paid-model fallback, local model server, or model weights.
 
 use serde_json::{json, Value};
-use std::{
-    collections::HashSet,
-    process::Command,
-    time::Duration,
-};
+use std::{collections::HashSet, process::Command, time::Duration};
 
 const OPENCODE_MODELS_URL: &str = "https://opencode.ai/zen/v1/models";
 const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
@@ -72,25 +68,29 @@ impl GatewayConfig {
             keys.iter().find_map(|key| get(key).and_then(non_empty))
         };
 
-        let opencode_api_key = first_non_empty(&["OPENCODE_API_KEY", "OPENCODE"])
-            .unwrap_or_default();
-        let openrouter_api_key = first_non_empty(&["OPENROUTER_API_KEY", "OPENROUTER"])
-            .unwrap_or_default();
+        let opencode_api_key =
+            first_non_empty(&["OPENCODE_API_KEY", "OPENCODE"]).unwrap_or_default();
+        let openrouter_api_key =
+            first_non_empty(&["OPENROUTER_API_KEY", "OPENROUTER"]).unwrap_or_default();
 
-        let provider_raw = first_non_empty(&["MD1_PROVIDER", "MODEL_PROVIDER"]).unwrap_or_else(|| {
-            if !opencode_api_key.is_empty() || !openrouter_api_key.is_empty() {
-                "opencode-cli".to_string()
-            } else {
-                "offline".to_string()
-            }
-        });
+        let provider_raw =
+            first_non_empty(&["MD1_PROVIDER", "MODEL_PROVIDER"]).unwrap_or_else(|| {
+                if !opencode_api_key.is_empty() || !openrouter_api_key.is_empty() {
+                    "opencode-cli".to_string()
+                } else {
+                    "offline".to_string()
+                }
+            });
         if provider_raw.eq_ignore_ascii_case("offline") {
             return Ok(None);
         }
         let provider = ProviderKind::parse(&provider_raw)?;
 
         if provider == ProviderKind::OpenRouter && openrouter_api_key.is_empty() {
-            return Err("MD1_PROVIDER=openrouter يتطلب OPENROUTER_API_KEY الموجود مسبقًا في مستودع التشغيل.".into());
+            return Err(
+                "MD1_PROVIDER=openrouter يتطلب OPENROUTER_API_KEY الموجود مسبقًا في مستودع التشغيل."
+                    .into(),
+            );
         }
 
         let model = first_non_empty(&["MD1_MODEL", "MODEL_NAME"])
