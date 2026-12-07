@@ -1,0 +1,205 @@
+//! Persistent autonomous loop: explicit self-model, bounded goals, reflection and episodic memory.
+//! This is an operational control architecture, not evidence of subjective consciousness.
+use crate::brain::Brain;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const ROOT: &str = "organism";
+const STATE_PATH: &str = "organism/state.json";
+const EPISODES_PATH: &str = "organism/episodes.jsonl";
+const MAX_CYCLES_PER_RUN: usize = 5;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Goal {
+    pub id: String,
+    pub description: String,
+    pub priority: u8,
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrganismState {
+    pub name: String,
+    pub created_at_unix: u64,
+    pub cycles: u64,
+    pub curiosity: f32,
+    pub integrity_score: f32,
+    pub current_goal: usize,
+    pub goals: Vec<Goal>,
+    pub last_reflection: String,
+    pub operating_limits: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Episode {
+    pub timestamp_unix: u64,
+    pub cycle: u64,
+    pub kind: String,
+    pub goal: String,
+    pub observation: String,
+    pub reflection: String,
+    pub queries: Vec<String>,
+    pub provenance_note: String,
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+impl Default for OrganismState {
+    fn default() -> Self {
+        Self {
+            name: "MD1RoBoTs".into(),
+            created_at_unix: now(),
+            cycles: 0,
+            curiosity: 0.7,
+            integrity_score: 1.0,
+            current_goal: 0,
+            goals: vec![
+                Goal { id: "G-001".into(), description: "تعلم موضوع علمي جديد والتحقق من حدود المعرفة المتاحة".into(), priority: 10, completed: false },
+                Goal { id: "G-002".into(), description: "مراجعة فرضية سابقة ومحاولة العثور على تفسير مضاد".into(), priority: 8, completed: false },
+                Goal { id: "G-003".into(), description: "تحسين جودة الذاكرة والتوثيق دون تعديل الشيفرة ذاتيًا".into(), priority: 6, completed: false },
+            ],
+            last_reflection: "لم تبدأ دورة تشغيل بعد.".into(),
+            operating_limits: vec![
+                "لا تدّع امتلاك تجربة شعورية أو وعي مثبت.".into(),
+                "لا تعدّل الشيفرة أو أوزان النموذج ذاتيًا.".into(),
+                "لا تنفذ أفعالًا خارجية أو عالية التأثير دون موافقة بشرية.".into(),
+                "ميّز دائمًا بين الملاحظة والاستنتاج والفرضية.".into(),
+                "احتفظ بسجل قابل للمراجعة لكل دورة.".into(),
+            ],
+        }
+    }
+}
+
+impl OrganismState {
+    pub fn load() -> Result<Self, String> {
+        fs::create_dir_all(ROOT).map_err(|e| e.to_string())?;
+        if Path::new(STATE_PATH).exists() {
+            let raw = fs::read_to_string(STATE_PATH).map_err(|e| e.to_string())?;
+            serde_json::from_str(&raw).map_err(|e| format!("ملف حالة الكيان غير صالح: {e}"))
+        } else {
+            let state = Self::default();
+            state.save()?;
+            Ok(state)
+        }
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        fs::create_dir_all(ROOT).map_err(|e| e.to_string())?;
+        let tmp = format!("{STATE_PATH}.tmp");
+        let raw = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        fs::write(&tmp, raw).map_err(|e| e.to_string())?;
+        fs::rename(&tmp, STATE_PATH).map_err(|e| e.to_string())
+    }
+
+    fn active_goal(&self) -> Option<&Goal> {
+        self.goals.iter().filter(|g| !g.completed).max_by_key(|g| g.priority)
+    }
+}
+
+fn append_episode(episode: &Episode) -> Result<(), String> {
+    fs::create_dir_all(ROOT).map_err(|e| e.to_string())?;
+    let mut file = OpenOptions::new().create(true).append(true).open(EPISODES_PATH).map_err(|e| e.to_string())?;
+    serde_json::to_writer(&mut file, episode).map_err(|e| e.to_string())?;
+    writeln!(file).map_err(|e| e.to_string())
+}
+
+pub fn status() -> Result<(), String> {
+    let state = OrganismState::load()?;
+    println!("الكيان: {}", state.name);
+    println!("دورات التشغيل المسجلة: {}", state.cycles);
+    println!("مؤشر الفضول التشغيلي: {:.2}", state.curiosity);
+    println!("مؤشر سلامة السجل: {:.2}", state.integrity_score);
+    println!("الهدف الحالي: {}", state.active_goal().map(|g| g.description.as_str()).unwrap_or("لا يوجد هدف نشط"));
+    println!("آخر مراجعة ذاتية: {}", state.last_reflection);
+    println!("هذه مؤشرات برمجية داخلية وليست قياسًا للوعي أو الشعور.");
+    Ok(())
+}
+
+/// Reflection evaluates the system's own recorded state; it never treats internal text as proof.
+pub fn reflect() -> Result<(), String> {
+    let mut state = OrganismState::load()?;
+    let goal = state.active_goal().map(|g| g.description.clone()).unwrap_or_else(|| "اقتراح هدف بحثي جديد يحتاج موافقة المستخدم".into());
+    let record_count = if Path::new(EPISODES_PATH).exists() {
+        fs::read_to_string(EPISODES_PATH).map(|s| s.lines().count()).unwrap_or(0)
+    } else { 0 };
+    let reflection = format!(
+        "راجعت {} حلقة ذاكرة. الهدف النشط: {}. لا أملك في هذه الدورة دليلًا على أنني أمتلك خبرة ذاتية؛ ما أستطيع فحصه هو حالة البرنامج وسجلاته. الخطوة التالية: جمع ملاحظة قابلة للتحقق ثم اختبار تفسير بديل.",
+        record_count, goal
+    );
+    state.last_reflection = reflection.clone();
+    state.integrity_score = if state.operating_limits.len() >= 5 { 1.0 } else { 0.5 };
+    state.save()?;
+    append_episode(&Episode {
+        timestamp_unix: now(), cycle: state.cycles, kind: "reflection".into(),
+        goal, observation: format!("عدد الحلقات السابقة: {record_count}"),
+        reflection, queries: vec![],
+        provenance_note: "مراجعة داخلية لسجلات البرنامج؛ ليست ملاحظة عن تجربة شعورية.".into(),
+    })?;
+    println!("اكتملت المراجعة وحُفظت في {EPISODES_PATH}");
+    println!("{}", state.last_reflection);
+    Ok(())
+}
+
+/// One bounded research cycle. It only writes local memory; it does not modify code or model weights.
+pub fn cycle() -> Result<(), String> {
+    let mut state = OrganismState::load()?;
+    let goal = state.active_goal().map(|g| g.description.clone())
+        .ok_or_else(|| "لا توجد أهداف نشطة. أضف هدفًا بمراجعة بشرية.".to_string())?;
+    let brain = Brain::new()?;
+    let prompt = format!(
+        "نفّذ دورة بحث معرفي للهدف التالي: {goal}.\n         ابحث على الويب باستخدام أداة البحث المتاحة. أخرج بوضوح: (1) ما الذي تدعمه نتائج البحث، (2) ما الذي لا تثبته، (3) تفسيرًا مضادًا أو اعتراضًا، (4) سؤالًا لاحقًا قابلًا للاختبار.\n         لا تختلق مراجع أو نتائج، ولا تدّع أن لديك وعيًا أو مشاعر. اذكر قيود البحث."
+    );
+    let result = brain.research(&prompt)?;
+    state.cycles += 1;
+    state.curiosity = (state.curiosity + 0.02).min(1.0);
+    state.last_reflection = format!("اكتملت دورة بحث رقم {}؛ عدد استعلامات البحث: {}. لم يتم التحقق المستقل من المخرجات بعد.", state.cycles, result.queries.len());
+    state.save()?;
+    append_episode(&Episode {
+        timestamp_unix: now(), cycle: state.cycles, kind: "research".into(),
+        goal, observation: result.answer.clone(),
+        reflection: state.last_reflection.clone(), queries: result.queries,
+        provenance_note: "مخرجات نموذج خارجي مع بحث ويب؛ تحتاج مراجعة المصادر والتحقق المستقل قبل اعتمادها كحقائق.".into(),
+    })?;
+    println!("اكتملت الدورة {} وحُفظت الذاكرة في {EPISODES_PATH}", state.cycles);
+    println!("{}", result.answer);
+    Ok(())
+}
+
+pub fn run(cycles: usize) -> Result<(), String> {
+    if cycles == 0 || cycles > MAX_CYCLES_PER_RUN {
+        return Err(format!("عدد الدورات يجب أن يكون بين 1 و{MAX_CYCLES_PER_RUN} حفاظًا على حدود التشغيل."));
+    }
+    for index in 0..cycles {
+        println!("\n=== دورة الكيان {}/{} ===", index + 1, cycles);
+        cycle()?;
+        reflect()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_state_has_bounded_goals_and_safety_limits() {
+        let state = OrganismState::default();
+        assert!(!state.goals.is_empty());
+        assert!(state.goals.iter().all(|g| g.priority <= 10));
+        assert!(state.operating_limits.iter().any(|x| x.contains("موافقة بشرية")));
+        assert!(state.operating_limits.iter().any(|x| x.contains("الوعي")));
+    }
+
+    #[test]
+    fn active_goal_selects_highest_priority_uncompleted_goal() {
+        let state = OrganismState::default();
+        assert_eq!(state.active_goal().unwrap().id, "G-001");
+    }
+}
