@@ -13,45 +13,72 @@ mod task;
 mod tools;
 
 use seed::Seed;
-use std::{env,process};
+use std::{env, process};
 
-fn help(){
- println!(r#"MD1RoBoTs-99 | Evidence-first discovery framework
+fn help() {
+    println!(r#"MD1RoBoTs-99 | Evidence-first discovery framework
 Commands:
   status                 Show system identity and principles
   topology               List 33 councils and 99 logical agents
   plan <goal>            Build and persist a routed research plan
   demo                   Run evidence-gate demonstration
-  seed [N]               Run legacy online research cycles (Anthropic key required)
+  seed [N]               Run legacy online research cycles
+  organism status        Show persistent organism state
+  organism reflect       Review saved episodes and state
+  organism cycle         Run one web research cycle
+  organism run [N]       Run 1..5 bounded research/reflection cycles
   help                   Show this help
 
 Examples:
   cargo run -- plan "ابحث عن تفسير قابل للاختبار"
-  cargo run -- seed 1
+  cargo run -- organism status
+  cargo run -- organism run 3
 
 Environment:
-  ANTHROPIC_API_KEY      Required only by seed
+  ANTHROPIC_API_KEY      Required for web research cycles
   CLAUDE_MODEL           Optional Anthropic model override
 "#);
 }
 
-fn main(){
- let args:Vec<String>=env::args().collect();
- let cmd=args.get(1).map(String::as_str).unwrap_or("help");
- let result=match cmd{
-  "status"=>engine::print_status(),
-  "topology"=>{engine::print_topology();Ok(())},
-  "demo"=>engine::run_demo(),
-  "plan"=>{let goal=args.iter().skip(2).cloned().collect::<Vec<_>>().join(" ");if goal.trim().is_empty(){Err("اكتب الهدف بعد plan.".into())}else{engine::create_plan(&goal)}},
-  "seed"=>{if let Some(n)=args.get(2){if n.parse::<u64>().is_err(){Err("عدد الدورات غير صالح.".into())}else{env::set_var("CYCLES",n);run_seed()}}else{run_seed()}},\n  "organism"=>match args.get(2).map(String::as_str).unwrap_or("status"){\n    "status"=>organism::status(),\n    "reflect"=>organism::reflect(),\n    "cycle"=>organism::cycle(),\n    "run"=>{let n=args.get(3).and_then(|v|v.parse::<usize>().ok()).unwrap_or(1);organism::run(n)},\n    other=>Err(format!("أمر organism غير معروف: {other}"))\n  },
-  "help"|"--help"|"-h"=>{help();Ok(())},
-  other=>{help();Err(format!("أمر غير معروف: {other}"))}
- };
- if let Err(e)=result{eprintln!("خطأ: {e}");process::exit(1);}
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    let cmd = args.get(1).map(String::as_str).unwrap_or("help");
+    let result = match cmd {
+        "status" => engine::print_status(),
+        "topology" => { engine::print_topology(); Ok(()) }
+        "demo" => engine::run_demo(),
+        "plan" => {
+            let goal = args.iter().skip(2).cloned().collect::<Vec<_>>().join(" ");
+            if goal.trim().is_empty() { Err("اكتب الهدف بعد plan.".into()) } else { engine::create_plan(&goal) }
+        }
+        "seed" => {
+            if let Some(n) = args.get(2) {
+                if n.parse::<u64>().is_err() { Err("عدد الدورات غير صالح.".into()) }
+                else { env::set_var("CYCLES", n); run_seed() }
+            } else { run_seed() }
+        }
+        "organism" => match args.get(2).map(String::as_str).unwrap_or("status") {
+            "status" => organism::status(),
+            "reflect" => organism::reflect(),
+            "cycle" => organism::cycle(),
+            "run" => {
+                let n = args.get(3).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1);
+                organism::run(n)
+            }
+            other => Err(format!("أمر organism غير معروف: {other}")),
+        },
+        "help" | "--help" | "-h" => { help(); Ok(()) }
+        other => { help(); Err(format!("أمر غير معروف: {other}")) }
+    };
+    if let Err(e) = result { eprintln!("خطأ: {e}"); process::exit(1); }
 }
-fn run_seed()->Result<(),String>{
- let mut seed=Seed::new("memory.json");
- let cycles=env::var("CYCLES").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(3);
- for i in 0..cycles{println!("--- دورة البحث {} ---",i+1);seed.cycle();}
- Ok(())
+
+fn run_seed() -> Result<(), String> {
+    let mut seed = Seed::new("memory.json");
+    let cycles = env::var("CYCLES").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(3);
+    for i in 0..cycles {
+        println!("--- دورة البحث {} ---", i + 1);
+        seed.cycle();
+    }
+    Ok(())
 }
