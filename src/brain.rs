@@ -1,89 +1,66 @@
-use serde_json::{json, Value};
-use std::env;
+//! Research brain: a thin compatibility layer over the model gateway.
+//!
+//! All provider logic (selection, retries, timeouts, usage) lives in
+//! [`crate::gateway`]. This type preserves the original `Brain::new()` /
+//! `research()` API used by the legacy seed cycle, and adds `try_new()` so
+//! the persistent organism can run explicit offline local-check cycles when
+//! no cloud credentials are configured.
+
+use crate::gateway::{GatewayResponse, ModelGateway};
 
 pub struct ResearchResult {
     pub answer: String,
     pub queries: Vec<String>,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub provider: String,
+    pub model: String,
 }
 
 pub struct Brain {
-    api_key: String,
-    model: String,
+    gateway: ModelGateway,
 }
 
 impl Brain {
-    /// يبني الاتصال بالمخ الفعلي. يفشل برسالة واضحة لو المفتاح مش موجود.
-    pub fn new() -> Result<Self, String> {
-        let api_key = env::var("ANTHROPIC_API_KEY")
-            .map_err(|_| "❌ متغير البيئة ANTHROPIC_API_KEY غير موجود. لازم تضيفه قبل التشغيل.".to_string())?;
-
-        // موديل سريع ورخيص مناسب لتشغيل تلقائي كل ساعة. ينفع تغيّره بمتغير CLAUDE_MODEL.
-        let model = env::var("CLAUDE_MODEL").unwrap_or_else(|_| "claude-haiku-4-5-20251001".to_string());
-
-        Ok(Brain { api_key, model })
+    /// Builds the gateway from the environment.
+    ///
+    /// - `Ok(Some(brain))`: a provider key is configured.
+    /// - `Ok(None)`: no key configured -> caller must use offline mode.
+    /// - `Err(_)`: configuration is present but invalid (e.g. unknown provider).
+    pub fn try_new() -> Result<Option<Self>, String> {
+        Ok(ModelGateway::from_env()?.map(|gateway| Self { gateway }))
     }
 
-    /// يطلب من الموديل يبحث فعليًا على الإنترنت عن موضوع، ويرجع إجابة حقيقية + الاستعلامات اللي استخدمها.
+    /// Legacy strict constructor: fails clearly when no key is configured.
+    pub fn new() -> Result<Self, String> {
+        match Self::try_new()? {
+            Some(brain) => Ok(brain),
+            None => Err(
+                "❌ لا توجد بيانات اعتماد نموذج في البيئة (MD1_API_KEY أو MODEL_API_KEY أو ANTHROPIC_API_KEY). \
+                 لن يتم أي استدعاء سحابي؛ شغّل وضع الفحص المحلي أو أضف مفتاحًا صالحًا."
+                    .to_string(),
+            ),
+        }
+    }
+
+    pub fn provider_label(&self) -> &'static str {
+        self.gateway.provider_label()
+    }
+
+    pub fn model(&self) -> &str {
+        self.gateway.model()
+    }
+
+    /// Runs one bounded research completion through the configured cloud provider.
     pub fn research(&self, prompt: &str) -> Result<ResearchResult, String> {
-        let body = json!({
-            "model": self.model,
-            "max_tokens": 1024,
-            "tools": [
-                { "type": "web_search_20250305", "name": "web_search" }
-            ],
-            "messages": [
-                { "role": "user", "content": prompt }
-            ]
-        });
-
-        let response = ureq::post("https://api.anthropic.com/v1/messages")
-            .set("x-api-key", &self.api_key)
-            .set("anthropic-version", "2023-06-01")
-            .set("content-type", "application/json")
-            .timeout(std::time::Duration::from_secs(60))
-            .send_json(body);
-
-        let parsed: Value = match response {
-            Ok(resp) => resp
-                .into_json()
-                .map_err(|e| format!("فشل تحليل الرد: {e}"))?,
-            Err(ureq::Error::Status(code, resp)) => {
-                let text = resp.into_string().unwrap_or_default();
-                return Err(format!("خطأ من API ({code}): {text}"));
-            }
-            Err(e) => return Err(format!("فشل الاتصال بـ API: {e}")),
-        };
-
-        let mut answer = String::new();
-        let mut queries: Vec<String> = Vec::new();
-
-        if let Some(blocks) = parsed["content"].as_array() {
-            for block in blocks {
-                match block["type"].as_str() {
-                    Some("text") => {
-                        if let Some(t) = block["text"].as_str() {
-                            answer.push_str(t);
-                            answer.push('\n');
-                        }
-                    }
-                    // بلوكات استخدام أداة البحث (web_search) بتسجل الاستعلام اللي بحث بيه فعليًا
-                    Some(kind) if kind.contains("tool_use") => {
-                        if let Some(q) = block["input"]["query"].as_str() {
-                            queries.push(q.to_string());
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-
-        if answer.trim().is_empty() {
-            return Err(format!("رد غير متوقع من API (مفيش نص): {parsed}"));
-        }
-
+        let response: GatewayResponse = self.gateway.complete(prompt)?;
         Ok(ResearchResult {
-            answer: answer.trim().to_string(),
-            queries,
+            answer: response.text,
+            queries: response.queries,
+            input_tokens: response.input_tokens,
+            output_tokens: response.output_tokens,
+            provider: response.provider,
+            model: response.model,
         })
     }
 }

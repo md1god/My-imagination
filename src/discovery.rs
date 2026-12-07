@@ -33,7 +33,11 @@ pub struct Hypothesis {
 }
 
 impl Hypothesis {
-    pub fn new(id: impl Into<String>, question: impl Into<String>, claim: impl Into<String>) -> Self {
+    pub fn new(
+        id: impl Into<String>,
+        question: impl Into<String>,
+        claim: impl Into<String>,
+    ) -> Self {
         Self {
             id: id.into(),
             question: question.into(),
@@ -49,8 +53,16 @@ impl Hypothesis {
 
     /// Conservative gate: an agent vote or an unsupported assertion cannot resolve a claim.
     pub fn assess(&mut self) {
-        let verified_support = self.evidence.iter().filter(|e| e.independently_verified).count();
-        let verified_counter = self.counter_evidence.iter().filter(|e| e.independently_verified).count();
+        let verified_support = self
+            .evidence
+            .iter()
+            .filter(|e| e.independently_verified)
+            .count();
+        let verified_counter = self
+            .counter_evidence
+            .iter()
+            .filter(|e| e.independently_verified)
+            .count();
 
         self.verdict = if verified_support == 0 && verified_counter == 0 {
             Verdict::Unresolved
@@ -65,11 +77,16 @@ impl Hypothesis {
         };
 
         let total = verified_support + verified_counter;
-        self.confidence = if total == 0 { 0.0 } else {
+        self.confidence = if total == 0 {
+            0.0
+        } else {
             (total as f32 / (total as f32 + 2.0)).min(0.95)
         };
-        if self.verdict == Verdict::Unresolved && !self.limitations.iter().any(|x| x.contains("الحسم")) {
-            self.limitations.push("الأدلة الحالية لا تسمح بالحسم.".to_string());
+        if self.verdict == Verdict::Unresolved
+            && !self.limitations.iter().any(|x| x.contains("الحسم"))
+        {
+            self.limitations
+                .push("الأدلة الحالية لا تسمح بالحسم.".to_string());
         }
     }
 }

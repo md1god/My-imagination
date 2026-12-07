@@ -1,4 +1,4 @@
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 
@@ -52,7 +52,8 @@ impl Memory {
             curiosity: 1.0,
             created_files: vec![],
             core_rules: vec![
-                "قاعدة حماية النواة: لا تقم بحذف ملف التشغيل الرئيسي أو ملف الذاكرة الأساسي.".to_string(),
+                "قاعدة حماية النواة: لا تقم بحذف ملف التشغيل الرئيسي أو ملف الذاكرة الأساسي."
+                    .to_string(),
                 "قاعدة التوسع: ابنِ دائماً ملفات جديدة لتدوين ما تتعلمه.".to_string(),
                 "قاعدة البحث الحر: ابحث عن معلومات حقيقية من الإنترنت وتعلم منها فعلياً.".to_string(),
             ],

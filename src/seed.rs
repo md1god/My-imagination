@@ -11,7 +11,10 @@ pub struct Seed {
 impl Seed {
     pub fn new(file_path: &str) -> Self {
         let memory = Memory::load_or_create(file_path);
-        Seed { memory, file_path: file_path.to_string() }
+        Seed {
+            memory,
+            file_path: file_path.to_string(),
+        }
     }
 
     pub fn cycle(&mut self) {
@@ -19,7 +22,10 @@ impl Seed {
         self.memory.age += 1;
         self.memory.curiosity += 0.05;
 
-        println!("🧬 دورة الوعي رقم: {} (العمر: {})", self.memory.generation, self.memory.age);
+        println!(
+            "🧬 دورة الوعي رقم: {} (العمر: {})",
+            self.memory.generation, self.memory.age
+        );
 
         let thoughts_dir = "thoughts";
         if !Path::exists(Path::new(thoughts_dir)) {
@@ -68,9 +74,12 @@ impl Seed {
 
         println!("🔎 عمليات بحث فعلية استخدمها كريزي: {:?}", result.queries);
 
-        let new_file_name = format!("{}/discovery_{}_{}.txt", thoughts_dir,
+        let new_file_name = format!(
+            "{}/discovery_{}_{}.txt",
+            thoughts_dir,
             self.memory.generation,
-            self.memory.generation * 37 + result.queries.len() as u64);
+            self.memory.generation * 37 + result.queries.len() as u64
+        );
 
         let queries_list = if result.queries.is_empty() {
             "لا يوجد".to_string()
@@ -86,11 +95,7 @@ impl Seed {
              عمليات البحث الفعلية: {}\n\
              \n\
              ما تعلمته:\n{}\n",
-            self.memory.generation,
-            self.memory.curiosity,
-            topic,
-            queries_list,
-            result.answer,
+            self.memory.generation, self.memory.curiosity, topic, queries_list, result.answer,
         );
 
         fs::write(&new_file_name, self_generated_content).unwrap();

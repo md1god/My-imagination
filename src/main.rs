@@ -4,6 +4,8 @@ mod council;
 mod discovery;
 mod engine;
 mod evaluation;
+mod evolution;
+mod gateway;
 mod identity;
 mod memory;
 mod organism;
@@ -16,7 +18,8 @@ use seed::Seed;
 use std::{env, process};
 
 fn help() {
-    println!(r#"MD1RoBoTs-99 | Evidence-first discovery framework
+    println!(
+        r#"MD1RoBoTs-99 | Evidence-first discovery framework
 Commands:
   status                 Show system identity and principles
   topology               List 33 councils and 99 logical agents
@@ -27,6 +30,8 @@ Commands:
   organism reflect       Review saved episodes and state
   organism cycle         Run one web research cycle
   organism run [N]       Run 1..5 bounded research/reflection cycles
+  evolve assess <base> <candidate>
+                         Gate a candidate scorecard against a baseline (exit 1 = rejected)
   help                   Show this help
 
 Examples:
@@ -34,10 +39,21 @@ Examples:
   cargo run -- organism status
   cargo run -- organism run 3
 
-Environment:
-  ANTHROPIC_API_KEY      Required for web research cycles
-  CLAUDE_MODEL           Optional Anthropic model override
-"#);
+Environment (model gateway; empty values are treated as unset):
+  MD1_PROVIDER           anthropic (default) | openai-compatible
+  MD1_API_KEY            Preferred API key for the selected provider
+  MODEL_API_KEY          Generic API key fallback
+  ANTHROPIC_API_KEY      Legacy Anthropic key (still supported)
+  OPENAI_API_KEY         Key for openai-compatible providers
+  MD1_MODEL              Model override (legacy: CLAUDE_MODEL / MODEL_NAME)
+  MD1_BASE_URL           Provider base URL override
+  MD1_MAX_TOKENS         Per-cycle output token cap, clamped 128..8192 (default 1024)
+  MD1_TIMEOUT_SECS       Per-request timeout seconds, clamped 5..300 (default 60)
+  MD1_MAX_RETRIES        Extra attempts on transient errors, clamped 0..3 (default 1)
+Without any API key, `organism cycle/run` performs an explicit offline
+local-check cycle and makes no cloud call.
+"#
+    );
 }
 
 fn main() {
@@ -45,37 +61,79 @@ fn main() {
     let cmd = args.get(1).map(String::as_str).unwrap_or("help");
     let result = match cmd {
         "status" => engine::print_status(),
-        "topology" => { engine::print_topology(); Ok(()) }
+        "topology" => {
+            engine::print_topology();
+            Ok(())
+        }
         "demo" => engine::run_demo(),
         "plan" => {
             let goal = args.iter().skip(2).cloned().collect::<Vec<_>>().join(" ");
-            if goal.trim().is_empty() { Err("اكتب الهدف بعد plan.".into()) } else { engine::create_plan(&goal) }
+            if goal.trim().is_empty() {
+                Err("اكتب الهدف بعد plan.".into())
+            } else {
+                engine::create_plan(&goal)
+            }
         }
         "seed" => {
             if let Some(n) = args.get(2) {
-                if n.parse::<u64>().is_err() { Err("عدد الدورات غير صالح.".into()) }
-                else { env::set_var("CYCLES", n); run_seed() }
-            } else { run_seed() }
+                if n.parse::<u64>().is_err() {
+                    Err("عدد الدورات غير صالح.".into())
+                } else {
+                    env::set_var("CYCLES", n);
+                    run_seed()
+                }
+            } else {
+                run_seed()
+            }
         }
         "organism" => match args.get(2).map(String::as_str).unwrap_or("status") {
             "status" => organism::status(),
             "reflect" => organism::reflect(),
             "cycle" => organism::cycle(),
             "run" => {
-                let n = args.get(3).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1);
+                let n = args
+                    .get(3)
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1);
                 organism::run(n)
             }
             other => Err(format!("أمر organism غير معروف: {other}")),
         },
-        "help" | "--help" | "-h" => { help(); Ok(()) }
-        other => { help(); Err(format!("أمر غير معروف: {other}")) }
+        "evolve" => match args.get(2).map(String::as_str) {
+            Some("assess") => {
+                let baseline = args.get(3);
+                let candidate = args.get(4);
+                match (baseline, candidate) {
+                    (Some(b), Some(c)) => evolution::run_assess(b, c),
+                    _ => Err("الاستخدام: evolve assess <baseline.json> <candidate.json>".into()),
+                }
+            }
+            _ => Err(
+                "أمر evolve غير معروف. الاستخدام: evolve assess <baseline.json> <candidate.json>"
+                    .into(),
+            ),
+        },
+        "help" | "--help" | "-h" => {
+            help();
+            Ok(())
+        }
+        other => {
+            help();
+            Err(format!("أمر غير معروف: {other}"))
+        }
     };
-    if let Err(e) = result { eprintln!("خطأ: {e}"); process::exit(1); }
+    if let Err(e) = result {
+        eprintln!("خطأ: {e}");
+        process::exit(1);
+    }
 }
 
 fn run_seed() -> Result<(), String> {
     let mut seed = Seed::new("memory.json");
-    let cycles = env::var("CYCLES").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(3);
+    let cycles = env::var("CYCLES")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(3);
     for i in 0..cycles {
         println!("--- دورة البحث {} ---", i + 1);
         seed.cycle();
