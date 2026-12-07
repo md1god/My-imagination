@@ -436,6 +436,8 @@ impl ModelGateway {
                 timeout_secs.as_str(),
                 "opencode",
                 "run",
+                "--agent",
+                "explore",
                 "--format",
                 "json",
                 "--model",
@@ -672,7 +674,16 @@ fn opencode_config_content() -> String {
             { "action": "*", "resource": "*", "effect": "deny" },
             { "action": "websearch", "resource": "*", "effect": "allow" },
             { "action": "webfetch", "resource": "*", "effect": "allow" }
-        ]
+        ],
+        "agents": {
+            "explore": {
+                "permissions": [
+                    { "action": "*", "resource": "*", "effect": "deny" },
+                    { "action": "websearch", "resource": "*", "effect": "allow" },
+                    { "action": "webfetch", "resource": "*", "effect": "allow" }
+                ]
+            }
+        }
     })
     .to_string()
 }
@@ -1006,6 +1017,14 @@ mod tests {
         assert_eq!(rules[1]["effect"], "allow");
         assert_eq!(rules[2]["action"], "webfetch");
         assert_eq!(rules[2]["effect"], "allow");
+
+        let explore_rules = config["agents"]["explore"]["permissions"]
+            .as_array()
+            .unwrap();
+        assert_eq!(explore_rules.len(), 3);
+        assert_eq!(explore_rules[0]["effect"], "deny");
+        assert_eq!(explore_rules[1]["action"], "websearch");
+        assert_eq!(explore_rules[2]["action"], "webfetch");
     }
 
     #[test]
