@@ -1,33 +1,20 @@
-name: Genesis Infinite Evolution
+name: Genesis Autonomous Evolution (retired)
 
 on:
-  schedule:
-    - cron: '0 * * * *'
   workflow_dispatch:
 
+# The former hourly workflow ran the legacy generator and pushed arbitrary
+# workspace changes directly to main. It is intentionally retired: all
+# candidate changes must now be isolated, regression-tested, and approved
+# by a human before promotion.
+permissions: {}
+
 jobs:
-  infinite-life:
+  retired:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
     steps:
-      - name: 📂 استنساخ المستودع
-        uses: actions/checkout@v4
-
-      - name: 🦀 تثبيت لغة Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: ⚙️ تشغيل كريزي للتطور الحر
-        run: cargo run --release
-        env:
-          CYCLES: 3
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-
-      - name: 📝 حفظ كل ما أنشأه كريزي في المستودع
+      - name: Explain retirement
         run: |
-          git config --global user.name "Genesis Autonomous Agent"
-          git config --global user.email "agent@genesis.local"
-          git add .
-          git diff --staged --quiet || git commit -m "🧠 تطور حر: كريزي أنشأ ملفات جديدة ووسع ذاكرته (جيل $(jq .generation memory.json))"
-          git push
+          echo "This workflow is retired."
+          echo "No model run, file mutation, commit, or push is performed."
+          echo "Use the documented candidate/approval process instead."
