@@ -194,11 +194,11 @@ fn distinct_sourced_keys(items: &[Evidence], question: &str) -> HashSet<String> 
         .collect()
 }
 
-/// Conservative outcome rules. A model answer alone is never independent
-/// proof: when evidence did not come from the provider's web-search tool
-/// (`evidence_from_search == false`), the outcome is capped at
-/// `PartiallySupported`. Absence of counter-evidence is never proof either;
-/// supported requires at least two distinct sourced supporters.
+/// Conservative outcome rules. Evidence reaching this function has a URL
+/// returned by web_search and an exact quotation matched against fetched page
+/// text. This verifies quotation provenance, not the truth or interpretation
+/// of the underlying claim; positive outcomes therefore remain partial.
+/// Absence of counter-evidence is never proof either.
 pub fn assess_outcome(
     support: &[Evidence],
     counter: &[Evidence],
@@ -220,7 +220,7 @@ pub fn assess_outcome(
     }
     if support_keys.is_empty() && counter_keys.len() >= 2 {
         rationale.push(
-            "ظهرت نتيجتا بحث من مصدرين، لكن محتوى الصفحات لم يُجلب ويُفحص مستقلًا؛ لا تكفي روابط النتائج وحدها لتفنيد الادعاء."
+            "تطابقت اقتباسات معارضة مع نص صفحتين من مصدرين؛ هذا يثبت وجود العبارات لا أنها تنقض الادعاء في سياقها، لذا تبقى النتيجة غير محسومة."
                 .to_string(),
         );
         return (DiscoveryOutcome::Inconclusive, rationale, 0.3);
@@ -228,7 +228,7 @@ pub fn assess_outcome(
     if support_keys.len() >= 2 && counter_keys.is_empty() {
         if evidence_from_search {
             rationale.push(
-                "ظهرت روابط بحث فعلية من مصدرين متميزين. ملخصات النموذج لم تُقارن بنص الصفحات؛ النتيجة جزئية وليست إثباتًا نهائيًا."
+                "تطابقت اقتباسات مؤيدة حرفيًا مع نص صفحات مسترجعة من مصدرين متميزين؛ هذا يثبت منشأ الاقتباسات، لا صحة تفسيرها للادعاء، لذا النتيجة جزئية."
                     .to_string(),
             );
             return (DiscoveryOutcome::PartiallySupported, rationale, 0.55);
@@ -321,10 +321,10 @@ fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
         .collect()
 }
 
-/// Keep only evidence whose HTTPS URL was actually returned by the provider's
-/// web-search tool. A URL invented in model prose is not a source.
-/// Accept evidence only when its HTTPS URL was returned by search AND
-/// the submitted quotation appears in the fetched page text.
+/// Keep only evidence whose HTTPS URL was returned by web_search and whose
+/// submitted quotation appears verbatim (after whitespace normalization) in
+/// the corresponding web_fetch page text. Model-invented URLs or quotations
+/// are not accepted as evidence.
 fn retain_search_result_evidence(
     items: Vec<Evidence>,
     search_results: &[WebSearchResult],

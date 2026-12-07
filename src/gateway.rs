@@ -2,7 +2,8 @@
 //!
 //! The organism core only talks to this module, never to a vendor SDK directly.
 //! Supported providers:
-//! - `anthropic` (default): Messages API with the `web_search` tool enabled.
+//! - `anthropic` (default): Messages API with bounded `web_search` and
+//!   `web_fetch` tools enabled.
 //! - `openai-compatible`: any Chat Completions endpoint (OpenAI or compatible
 //!   gateways). Web search is not requested from this provider type.
 //!
