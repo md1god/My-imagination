@@ -44,7 +44,7 @@ Examples:
 
 Environment (free-first model gateway; empty values are treated as unset):
   MD1_PROVIDER           opencode-cli (default when configured) | openrouter | offline
-  OPENCODE_API_KEY       Existing OpenCode secret (catalogue price check only)
+  OPENCODE_API_KEY       Existing OpenCode secret (catalogue and CLI authentication)
   OPENROUTER_API_KEY     Optional existing OpenRouter secret; :free models only
   MD1_MODEL              Optional exact free OpenCode model override; default auto-free
   MD1_MAX_TOKENS         Output-token cap, clamped 128..8192 (default 4096)
@@ -53,11 +53,11 @@ Environment (free-first model gateway; empty values are treated as unset):
   MD1_MAX_CALLS_PER_CYCLE Cloud calls per cycle, clamped 1..2 (default 1)
   MD1_MAX_SEARCHES_PER_CYCLE Search/fetch page cap, clamped 0..5 (default 3)
   MD1_DAILY_TOKEN_BUDGET Daily token budget; 0 disables cloud calls (default 12000)
-The OpenCode CLI runs with only websearch/webfetch permissions enabled.
-It is invoked without provider secrets in its child environment; paid models
-are excluded. OpenRouter is an optional fallback restricted to :free IDs
-with zero input/output pricing. Without a configured provider, the cycle
-runs offline and does not make a cloud call.
+The OpenCode CLI receives only the existing OPENCODE_API_KEY from the
+automation runner and runs with websearch/webfetch permissions only.
+Paid models are excluded. OpenRouter is an optional fallback restricted to
+:free IDs with zero input/output pricing. Without a configured provider,
+the cycle runs offline and does not make a cloud call.
 "#
     );
 }
