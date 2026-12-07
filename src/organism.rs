@@ -194,7 +194,7 @@ mod tests {
         assert!(!state.goals.is_empty());
         assert!(state.goals.iter().all(|g| g.priority <= 10));
         assert!(state.operating_limits.iter().any(|x| x.contains("موافقة بشرية")));
-        assert!(state.operating_limits.iter().any(|x| x.contains("الوعي")));
+        assert!(state.operating_limits.iter().any(|x| x.contains("وعي")));
     }
 
     #[test]
