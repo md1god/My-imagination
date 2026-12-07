@@ -1,30 +1,51 @@
-# Roadmap
+# Roadmap and implementation status
 
-## Foundation (this release)
-- [x] Preserve the existing Rust seed and memory modules.
-- [x] Define 33 councils and 99 logical agent roles.
-- [x] Add identity persistence.
-- [x] Add evidence and counter-evidence records.
-- [x] Add conservative verdicts and JSONL audit logging.
-- [x] Add CLI status, topology, and local demo commands.
+## Implemented
+- [x] Rust foundation and preservation of Genesis Seed.
+- [x] 33 councils and 99 logical roles.
+- [x] Identity profile and operating principles.
+- [x] Hypothesis model with evidence and counter-evidence.
+- [x] Conservative verdict gate.
+- [x] JSONL audit log.
+- [x] Task contract and local deterministic routing.
+- [x] CLI: status, topology, plan, demo, seed.
+- [x] Basic evaluation metrics and policy tests.
+- [x] GitHub Actions test workflow and Arabic run documentation.
 
-## Next: orchestrated research
-- [ ] Add task contracts and bounded work queues.
-- [ ] Route council tasks through a configurable model provider.
-- [ ] Require source URL, quote/context, retrieval date, and verification state for evidence.
-- [ ] Add duplicate-source detection and source independence checks.
-- [ ] Add explicit reviewer sign-off for high-impact conclusions.
+## Remaining engineering stages
+### Real multi-agent execution
+- [ ] Async bounded work queue and cancellation.
+- [ ] Configurable provider abstraction and local-model adapter.
+- [ ] Actual per-agent model calls, context isolation, retry and token accounting.
+- [ ] Council-level aggregation with dissent preservation.
 
-## Next: memory and evaluation
-- [ ] Add searchable semantic memory with provenance.
-- [ ] Add episodic run records and goal tracking.
-- [ ] Add benchmark datasets and regression tests.
-- [ ] Measure factuality, citation precision, calibration, and reproducibility.
+### Evidence and research
+- [ ] Canonical source records (URL, title, author, publication/retrieval time, excerpt, locator).
+- [ ] Source deduplication and independence analysis.
+- [ ] Claim-to-citation validation and quote verification.
+- [ ] Research web connector with recency and domain controls.
+- [ ] Reproducible experiments and novelty checks.
 
-## Next: multimodal interaction
-- [ ] Add speech-to-text and text-to-speech adapters.
-- [ ] Add image understanding through a pluggable provider.
-- [ ] Add a user-facing interface and permissioned tools.
+### Memory
+- [ ] Searchable semantic/episodic memory.
+- [ ] Knowledge graph and provenance.
+- [ ] Retention, export, backup and deletion policies.
 
-## Release gates
-A feature is not considered complete until it has tests, documented configuration, failure handling, and a reproducible evaluation. Never equate agent agreement with proof or generated text with a verified discovery.
+### Experimentation and learning
+- [ ] Benchmark corpus and held-out regression set.
+- [ ] Calibration, citation precision, factuality and reproducibility metrics.
+- [ ] Curated correction dataset and supervised/LoRA/DPO training pipeline.
+- [ ] Model versioning, approval gates and rollback.
+
+### Multimodal and user interaction
+- [ ] Arabic/Egyptian speech-to-text and text-to-speech.
+- [ ] Image/document understanding and evidence locators.
+- [ ] Web or desktop user interface.
+
+### Safe autonomy
+- [ ] Goal manager and scheduled jobs.
+- [ ] Sandboxed local tools and resource limits.
+- [ ] Human approval for external/high-impact side effects.
+- [ ] Monitoring, cost controls and operational dashboards.
+
+A checkbox is only marked complete when implementation, tests and documentation exist. No roadmap item is implied complete by architecture diagrams alone.
