@@ -511,14 +511,14 @@ impl ModelGateway {
         let response = ureq::get(&format!(
             "{OPENROUTER_BASE_URL}/models?supported_parameters=tools"
         ))
-            .set("authorization", &bearer)
-            .set("user-agent", "MD1RoBoTs-FreeDiscovery/1.0")
-            .timeout(Duration::from_secs(30))
-            .call()
-            .map_err(|e| RequestError {
-                message: format!("تعذر قراءة كتالوج OpenRouter: {e}"),
-                retryable: true,
-            })?;
+        .set("authorization", &bearer)
+        .set("user-agent", "MD1RoBoTs-FreeDiscovery/1.0")
+        .timeout(Duration::from_secs(30))
+        .call()
+        .map_err(|e| RequestError {
+            message: format!("تعذر قراءة كتالوج OpenRouter: {e}"),
+            retryable: true,
+        })?;
         let data: Value = response.into_json().map_err(|e| RequestError {
             message: format!("كتالوج OpenRouter ليس JSON صالحًا: {e}"),
             retryable: false,
@@ -540,7 +540,10 @@ impl ModelGateway {
                     return None;
                 }
                 let supported = item["supported_parameters"].as_array()?;
-                if !supported.iter().any(|value| value.as_str() == Some("tools")) {
+                if !supported
+                    .iter()
+                    .any(|value| value.as_str() == Some("tools"))
+                {
                     return None;
                 }
                 let architecture = &item["architecture"];
