@@ -1,83 +1,56 @@
+mod audit;
 mod brain;
 mod council;
 mod discovery;
 mod engine;
+mod evaluation;
 mod identity;
 mod memory;
+mod scheduler;
 mod seed;
+mod task;
+mod tools;
 
 use seed::Seed;
-use std::{env, process};
+use std::{env,process};
 
-fn print_help() {
-    println!(r#"MD1RoBoTs-99 — evidence-first multi-agent research foundation
+fn help(){
+ println!(r#"MD1RoBoTs-99 | Evidence-first discovery framework
+Commands:
+  status                 Show system identity and principles
+  topology               List 33 councils and 99 logical agents
+  plan <goal>            Build and persist a routed research plan
+  demo                   Run evidence-gate demonstration
+  seed [N]               Run legacy online research cycles (Anthropic key required)
+  help                   Show this help
 
-Usage:
-  cargo run -- status       Show identity and operating principles
-  cargo run -- topology     Print all 33 councils and 99 logical agents
-  cargo run -- demo         Run a local evidence-gate demonstration
-  cargo run -- seed [N]     Run N legacy research cycles (requires ANTHROPIC_API_KEY)
+Examples:
+  cargo run -- plan "ابحث عن تفسير قابل للاختبار"
+  cargo run -- seed 1
 
 Environment:
-  ANTHROPIC_API_KEY         Required only for the legacy online research adapter
-  CLAUDE_MODEL              Optional model override
-  CYCLES                    Optional cycle count for seed mode
-
-The 99 agents are logical roles in this release, not 99 concurrently running models.
+  ANTHROPIC_API_KEY      Required only by seed
+  CLAUDE_MODEL           Optional Anthropic model override
 "#);
 }
 
-fn main() {
-    let args: Vec<String> = env::args().collect();
-    let command = args.get(1).map(String::as_str).unwrap_or("help");
-
-    let result = match command {
-        "status" => engine::print_status(),
-        "topology" => {
-            engine::print_topology();
-            Ok(())
-        }
-        "demo" => engine::run_demo(),
-        "seed" => {
-            if let Some(count) = args.get(2) {
-                if count.parse::<u64>().is_err() {
-                    Err("عدد الدورات يجب أن يكون عددًا صحيحًا موجبًا.".to_string())
-                } else {
-                    env::set_var("CYCLES", count);
-                    run_seed()
-                }
-            } else {
-                run_seed()
-            }
-        }
-        "help" | "--help" | "-h" => {
-            print_help();
-            Ok(())
-        }
-        other => {
-            print_help();
-            Err(format!("أمر غير معروف: {other}"))
-        }
-    };
-
-    if let Err(error) = result {
-        eprintln!("خطأ: {error}");
-        process::exit(1);
-    }
+fn main(){
+ let args:Vec<String>=env::args().collect();
+ let cmd=args.get(1).map(String::as_str).unwrap_or("help");
+ let result=match cmd{
+  "status"=>engine::print_status(),
+  "topology"=>{engine::print_topology();Ok(())},
+  "demo"=>engine::run_demo(),
+  "plan"=>{let goal=args.iter().skip(2).cloned().collect::<Vec<_>>().join(" ");if goal.trim().is_empty(){Err("اكتب الهدف بعد plan.".into())}else{engine::create_plan(&goal)}},
+  "seed"=>{if let Some(n)=args.get(2){if n.parse::<u64>().is_err(){Err("عدد الدورات غير صالح.".into())}else{env::set_var("CYCLES",n);run_seed()}}else{run_seed()}},
+  "help"|"--help"|"-h"=>{help();Ok(())},
+  other=>{help();Err(format!("أمر غير معروف: {other}"))}
+ };
+ if let Err(e)=result{eprintln!("خطأ: {e}");process::exit(1);}
 }
-
-fn run_seed() -> Result<(), String> {
-    println!("🌱 Genesis Seed — legacy research-cycle runner");
-    let mut seed = Seed::new("memory.json");
-    let cycles = env::var("CYCLES")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(3);
-
-    for index in 0..cycles {
-        println!("\n--- دورة البحث {} ---", index + 1);
-        seed.cycle();
-    }
-    println!("اكتملت الدورات.");
-    Ok(())
+fn run_seed()->Result<(),String>{
+ let mut seed=Seed::new("memory.json");
+ let cycles=env::var("CYCLES").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(3);
+ for i in 0..cycles{println!("--- دورة البحث {} ---",i+1);seed.cycle();}
+ Ok(())
 }
