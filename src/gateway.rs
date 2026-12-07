@@ -355,11 +355,10 @@ impl ModelGateway {
         } else {
             command.env("OPENROUTER_API_KEY", &self.config.openrouter_api_key);
         }
-        let output = command.output()
-            .map_err(|e| RequestError {
-                message: format!("تعذر تشغيل OpenCode CLI: {e}"),
-                retryable: false,
-            })?;
+        let output = command.output().map_err(|e| RequestError {
+            message: format!("تعذر تشغيل OpenCode CLI: {e}"),
+            retryable: false,
+        })?;
         if !output.status.success() {
             return Err(RequestError {
                 message: format!(
@@ -372,7 +371,9 @@ impl ModelGateway {
                 retryable: true,
             });
         }
-        Ok(parse_free_cli_models(&String::from_utf8_lossy(&output.stdout)))
+        Ok(parse_free_cli_models(&String::from_utf8_lossy(
+            &output.stdout,
+        )))
     }
 
     fn request_opencode_cli(
@@ -406,7 +407,13 @@ impl ModelGateway {
                 }
             })
             .collect();
-        free_models.sort_by_key(|model| if model.starts_with("openrouter/") { 0 } else { 1 });
+        free_models.sort_by_key(|model| {
+            if model.starts_with("openrouter/") {
+                0
+            } else {
+                1
+            }
+        });
 
         if self.config.model != "auto-free" {
             let wanted = self.config.model.trim();
@@ -448,11 +455,10 @@ impl ModelGateway {
         } else {
             command.env("OPENROUTER_API_KEY", &self.config.openrouter_api_key);
         }
-        let output = command.output()
-            .map_err(|e| RequestError {
-                message: format!("تعذر تنفيذ OpenCode CLI: {e}"),
-                retryable: true,
-            })?;
+        let output = command.output().map_err(|e| RequestError {
+            message: format!("تعذر تنفيذ OpenCode CLI: {e}"),
+            retryable: true,
+        })?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
