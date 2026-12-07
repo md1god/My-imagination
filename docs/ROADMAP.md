@@ -9,11 +9,11 @@
 - [x] JSONL audit log.
 - [x] Task contract and local deterministic routing.
 - [x] CLI: status, topology, plan, demo, seed.
-- [x] Basic evaluation metrics and policy tests.
+- [x] Basic evaluation metrics and policy tests.\n- [x] Persistent organism state, prioritized goals, episodic JSONL memory and reflection.\n- [x] Bounded provider-backed research cycle (1–5 cycles per invocation).
 - [x] GitHub Actions test workflow and Arabic run documentation.
 
 ## Remaining engineering stages
-### Real multi-agent execution
+### Persistent autonomous runtime\n- [x] Persistent self-model and bounded goal registry.\n- [x] Reflection over recorded system state and episodes.\n- [x] Explicit operational limits and human approval boundaries.\n- [ ] Continuous service mode with graceful shutdown, scheduling and monitoring.\n- [ ] Independent source verification before memory promotion.\n\n### Real multi-agent execution
 - [ ] Async bounded work queue and cancellation.
 - [ ] Configurable provider abstraction and local-model adapter.
 - [ ] Actual per-agent model calls, context isolation, retry and token accounting.
