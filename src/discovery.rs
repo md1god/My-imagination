@@ -645,8 +645,8 @@ mod tests {
         assert_eq!(report.outcome, DiscoveryOutcome::Unverified);
         assert_eq!(report.support_count, 0);
         assert_eq!(report.counter_count, 0);
-        let hypothesis = memory
-            .all()
+        let records = memory.all();
+        let hypothesis = records
             .iter()
             .find(|r| r.kind == KnowledgeKind::Hypothesis)
             .expect("offline cycle must still record the hypothesis");
