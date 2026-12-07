@@ -41,7 +41,7 @@ impl AgentRole {
 pub struct Agent {
     pub id: u16,
     pub council_id: u8,
-    pub council_name: &'static str,
+    pub council_name: String,
     pub role: AgentRole,
     pub muqattaat_letter: char,
 }
@@ -61,7 +61,7 @@ pub fn all_agents() -> Vec<Agent> {
             Agent {
                 id: (index + 1) as u16,
                 council_id: (council_index + 1) as u8,
-                council_name: COUNCIL_NAMES[council_index],
+                council_name: COUNCIL_NAMES[council_index].to_string(),
                 role: roles[index % AGENTS_PER_COUNCIL],
                 muqattaat_letter: MUQATTAAT[index % MUQATTAAT.len()],
             }
