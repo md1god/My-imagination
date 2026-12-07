@@ -295,24 +295,22 @@ impl ModelGateway {
         search_limit: u32,
     ) -> Result<GatewayResponse, RequestError> {
         match self.config.provider {
-            ProviderKind::OpenCodeCli => {
-                match self.request_opencode_cli(prompt, search_limit) {
-                    Ok(response) => Ok(response),
-                    Err(cli_error) if !self.config.openrouter_api_key.is_empty() => {
-                        eprintln!("opencode-cli unavailable: {}", cli_error.message);
-                        eprintln!("trying only zero-priced OpenRouter :free models as an unverified text fallback");
-                        self.request_openrouter_free(prompt)
-                            .map_err(|fallback| RequestError {
-                                message: format!(
-                                    "فشل OpenCode CLI المجاني: {}؛ وفشل بديل OpenRouter المجاني: {}",
-                                    cli_error.message, fallback.message
-                                ),
-                                retryable: cli_error.retryable || fallback.retryable,
-                            })
-                    }
-                    Err(error) => Err(error),
+            ProviderKind::OpenCodeCli => match self.request_opencode_cli(prompt, search_limit) {
+                Ok(response) => Ok(response),
+                Err(cli_error) if !self.config.openrouter_api_key.is_empty() => {
+                    eprintln!("opencode-cli unavailable: {}", cli_error.message);
+                    eprintln!("trying only zero-priced OpenRouter :free models as an unverified text fallback");
+                    self.request_openrouter_free(prompt)
+                        .map_err(|fallback| RequestError {
+                            message: format!(
+                                "فشل OpenCode CLI المجاني: {}؛ وفشل بديل OpenRouter المجاني: {}",
+                                cli_error.message, fallback.message
+                            ),
+                            retryable: cli_error.retryable || fallback.retryable,
+                        })
                 }
-            }
+                Err(error) => Err(error),
+            },
             ProviderKind::OpenRouter => self.request_openrouter_free(prompt),
         }
     }
@@ -358,7 +356,8 @@ impl ModelGateway {
     }
 
     fn opencode_cli_models(&self) -> Result<Vec<String>, RequestError> {
-        let output = Command::new("timeout").args(["45", "opencode", "models"])
+        let output = Command::new("timeout")
+            .args(["45", "opencode", "models"])
             .env("OPENCODE_API_KEY", &self.config.opencode_api_key)
             .env_remove("OPENROUTER_API_KEY")
             .env_remove("GROQ_API_KEY")
@@ -390,7 +389,7 @@ impl ModelGateway {
             let Some(id) = entry.strip_prefix("opencode/") else {
                 continue;
             };
-            if id.ends_with("-free") || id == "big-pickle" {
+            if id.ends_with("-free") {
                 if !models.iter().any(|current| current == id) {
                     models.push(id.to_string());
                 }
