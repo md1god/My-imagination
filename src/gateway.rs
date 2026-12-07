@@ -410,7 +410,9 @@ impl ModelGateway {
                                     continue;
                                 }
                                 let title = item["title"].as_str().unwrap_or_default().trim();
-                                if url.is_empty() || web_search_results.iter().any(|r| r.url == url) {
+                                if url.is_empty()
+                                    || web_search_results.iter().any(|r| r.url == url)
+                                {
                                     continue;
                                 }
                                 web_search_results.push(WebSearchResult {

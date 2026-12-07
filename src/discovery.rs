@@ -679,8 +679,14 @@ mod tests {
             sourced_evidence("بيانات اعتماد", "https://user:pass@example.org/a", true),
         ];
         let returned = vec![
-            WebSearchResult { title: "محلي".into(), url: "http://example.org/a".into() },
-            WebSearchResult { title: "غير صالح".into(), url: "https://example.org/a".into() },
+            WebSearchResult {
+                title: "محلي".into(),
+                url: "http://example.org/a".into(),
+            },
+            WebSearchResult {
+                title: "غير صالح".into(),
+                url: "https://example.org/a".into(),
+            },
         ];
         assert!(retain_search_result_evidence(model_evidence, &returned).is_empty());
     }

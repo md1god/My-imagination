@@ -440,7 +440,10 @@ pub fn cycle() -> Result<(), String> {
         reflection: state.last_reflection.clone(),
         queries: report.search_queries.clone(),
         provenance_note: if report.search_result_count > 0 {
-            format!("{provenance_note} نتائج بحث فعلية مستلمة: {}؛ روابط الأدلة المقبولة مقتصرة على هذه النتائج.", report.search_result_count)
+            format!(
+                "{provenance_note} نتائج بحث فعلية مستلمة: {}؛ روابط الأدلة المقبولة مقتصرة على هذه النتائج.",
+                report.search_result_count
+            )
         } else {
             provenance_note
         },
