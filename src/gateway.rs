@@ -358,8 +358,7 @@ impl ModelGateway {
     }
 
     fn opencode_cli_models(&self) -> Result<Vec<String>, RequestError> {
-        let output = Command::new("timeout")
-            .args(["45", "opencode", "models", "opencode"])
+        let output = Command::new("timeout").args(["45", "opencode", "models"])
             .env("OPENCODE_API_KEY", &self.config.opencode_api_key)
             .env_remove("OPENROUTER_API_KEY")
             .env_remove("GROQ_API_KEY")
@@ -382,10 +381,15 @@ impl ModelGateway {
         }
         let mut models = Vec::new();
         for line in String::from_utf8_lossy(&output.stdout).lines() {
-            let Some(id) = line.trim().strip_prefix("opencode/") else {
+            let Some(entry) = line
+                .split_whitespace()
+                .find(|part| part.starts_with("opencode/"))
+            else {
                 continue;
             };
-            let id = id.trim();
+            let Some(id) = entry.strip_prefix("opencode/") else {
+                continue;
+            };
             if id.ends_with("-free") || id == "big-pickle" {
                 if !models.iter().any(|current| current == id) {
                     models.push(id.to_string());
