@@ -4,6 +4,7 @@
 //! operational discovery engine that writes into the semantic memory.
 
 use crate::brain::Brain;
+use crate::gateway::WebSearchResult;
 use crate::semantic_memory::{
     jaccard, normalize_text, token_set, KnowledgeDraft, KnowledgeKind, SemanticMemory,
     VerificationStatus, UNSOURCED_MAX_CONFIDENCE, UNSOURCED_SOURCE,
@@ -218,19 +219,22 @@ pub fn assess_outcome(
         return (DiscoveryOutcome::Unverified, rationale, 0.1);
     }
     if support_keys.is_empty() && counter_keys.len() >= 2 {
-        rationale.push("دليلان معارضان مستقلان على الأقل ولا دليل مؤيدًا موثقًا.".to_string());
-        return (DiscoveryOutcome::Refuted, rationale, 0.75);
+        rationale.push(
+            "ظهرت نتيجتا بحث من مصدرين، لكن محتوى الصفحات لم يُجلب ويُفحص مستقلًا؛ لا تكفي روابط النتائج وحدها لتفنيد الادعاء."
+                .to_string(),
+        );
+        return (DiscoveryOutcome::Inconclusive, rationale, 0.3);
     }
     if support_keys.len() >= 2 && counter_keys.is_empty() {
         if evidence_from_search {
             rationale.push(
-                "دليلان مؤيدان موثقان من مصدرين متميزين وببحث فعلي من المزود، دون دليل معارض موثق."
+                "ظهرت روابط بحث فعلية من مصدرين متميزين. ملخصات النموذج لم تُقارن بنص الصفحات؛ النتيجة جزئية وليست إثباتًا نهائيًا."
                     .to_string(),
             );
-            return (DiscoveryOutcome::Supported, rationale, 0.8);
+            return (DiscoveryOutcome::PartiallySupported, rationale, 0.55);
         }
         rationale.push(
-            "توجد أدلة موثقة الشكل، لكنها ليست من بحث ويب فعلي للمزود؛ تُسقف النتيجة جزئيًا عمدًا."
+            "توجد أدلة موثقة الشكل، لكنها ليست من نتائج بحث ويب فعلية؛ تُسقف النتيجة جزئيًا عمدًا."
                 .to_string(),
         );
         return (DiscoveryOutcome::PartiallySupported, rationale, 0.55);
@@ -274,6 +278,8 @@ pub fn choose_question(memory: &SemanticMemory, exclude_last: &str, goal: &str) 
 pub struct DiscoveryReport {
     pub question: String,
     pub hypothesis_claim: String,
+    pub search_queries: Vec<String>,
+    pub search_result_count: usize,
     pub outcome: DiscoveryOutcome,
     pub rationale: Vec<String>,
     pub support_count: usize,
@@ -314,6 +320,52 @@ fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
         .collect()
 }
 
+/// Keep only evidence whose HTTPS URL was actually returned by the provider's
+/// web-search tool. A URL invented in model prose is not a source.
+fn retain_search_result_evidence(
+    items: Vec<Evidence>,
+    search_results: &[WebSearchResult],
+) -> Vec<Evidence> {
+    let allowed: HashSet<String> = search_results
+        .iter()
+        .filter_map(|item| canonical_https_url(&item.url))
+        .collect();
+    items
+        .into_iter()
+        .filter_map(|mut item| {
+            let canonical = canonical_https_url(&item.locator)?;
+            if !allowed.contains(&canonical) {
+                return None;
+            }
+            item.locator = canonical;
+            item.excerpt_or_note = format!(
+                "ملخص مولّد غير متحقق من نص الصفحة: {}",
+                item.excerpt_or_note
+            );
+            if let Some(result) = search_results.iter().find(|r| {
+                canonical_https_url(&r.url).as_deref() == Some(item.locator.as_str())
+            }) {
+                if !result.title.trim().is_empty() {
+                    item.source = result.title.trim().to_string();
+                }
+            }
+            Some(item)
+        })
+        .collect()
+}
+
+fn canonical_https_url(raw: &str) -> Option<String> {
+    let parsed = url::Url::parse(raw.trim()).ok()?;
+    if parsed.scheme() != "https"
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return None;
+    }
+    Some(parsed.to_string())
+}
+
 fn parse_string_list(value: &Value) -> Vec<String> {
     value
         .as_array()
@@ -342,13 +394,15 @@ pub fn explore(
 ) -> Result<DiscoveryReport, String> {
     let question = choose_question(memory, last_question, goal);
     let hypothesis_claim = format!("توجد أدلة مستقلة كافية لحسم السؤال التالي: {question}");
-    let searches_cap = searches_cap.clamp(1, 10);
+    let searches_cap = searches_cap.min(10);
 
     let mut used_input_tokens: Option<u64> = None;
     let mut used_output_tokens: Option<u64> = None;
+    let mut search_queries: Vec<String> = Vec::new();
+    let mut search_result_count = 0usize;
     let (support, counter, alternatives, parsed_questions, used_cloud, search_backed) = match brain
     {
-        Some(brain) => {
+        Some(brain) if searches_cap > 0 => {
             let prompt = format!(
                     "أنت محرك الاستكشاف في MD1RoBoTs. الهدف العام: {goal}\n\n\
                      المهارات الإجرائية:\n{skills_text}\n\n\
@@ -360,20 +414,26 @@ pub fn explore(
                      قواعد صارمة: لا تختلق روابط أو مصادر؛ اترك url فارغًا إن لم يوجد مصدر فعلي؛ افصل اقتباس المصدر عن تفسيرك؛ ابحث فعليًا عن أدلة مضادة وتفسيرات بديلة؛ لا تدّع الوعي أو المشاعر؛ أخرج ما لا تعرفه صراحة.\n\
                      لا تستخدم أكثر من {searches_cap} عمليات بحث ويب في هذه الدورة."
                 );
-            let result = brain.research(&prompt)?;
+            let result = brain.research_with_search_limit(&prompt, searches_cap)?;
             used_input_tokens = result.input_tokens;
             used_output_tokens = result.output_tokens;
+            search_queries = result.queries.clone();
+            search_result_count = result.web_search_results.len();
             match extract_json_object(&result.answer) {
                 Some(parsed) => {
-                    let support = parse_evidence_list(&parsed["supporting_evidence"], true);
-                    let counter = parse_evidence_list(&parsed["counter_evidence"], false);
+                    let support = retain_search_result_evidence(
+                        parse_evidence_list(&parsed["supporting_evidence"], true),
+                        &result.web_search_results,
+                    );
+                    let counter = retain_search_result_evidence(
+                        parse_evidence_list(&parsed["counter_evidence"], false),
+                        &result.web_search_results,
+                    );
                     let alternatives = parse_string_list(&parsed["alternative_explanations"]);
                     let questions = parse_string_list(&parsed["open_questions"]);
-                    // Web search was available to the provider only when
-                    // the Anthropic gateway answered (tool-backed). The
-                    // caller decides this by provider; Brain exposes it
-                    // via the provider label.
-                    let search_backed = result.provider == "anthropic";
+                    // A provider name alone is not proof that web search ran.
+                    // Require actual web_search_tool_result URLs in the response.
+                    let search_backed = !result.web_search_results.is_empty();
                     (
                         support,
                         counter,
@@ -386,7 +446,7 @@ pub fn explore(
                 None => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), true, false),
             }
         }
-        None => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, false),
+        _ => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, false),
     };
 
     let (outcome, mut rationale, confidence) =
@@ -416,7 +476,8 @@ pub fn explore(
 
     // Persist the question (resolved only on a decisive outcome).
     let question_status = match outcome {
-        DiscoveryOutcome::Supported | DiscoveryOutcome::Refuted => VerificationStatus::Supported,
+        DiscoveryOutcome::Supported => VerificationStatus::Supported,
+        DiscoveryOutcome::Refuted => VerificationStatus::Refuted,
         DiscoveryOutcome::PartiallySupported => VerificationStatus::PartiallySupported,
         DiscoveryOutcome::Inconclusive => VerificationStatus::Inconclusive,
         DiscoveryOutcome::Unverified => VerificationStatus::Unverified,
@@ -443,16 +504,12 @@ pub fn explore(
             e.source, e.locator, e.excerpt_or_note
         )
     }));
-    let mut hypothesis_draft = if used_cloud {
-        let first_url = support
-            .first()
-            .map(|e| e.locator.clone())
-            .unwrap_or_default();
+    let mut hypothesis_draft = if let Some(first) = support.first() {
         KnowledgeDraft::sourced(
             KnowledgeKind::Hypothesis,
             hypothesis_claim.clone(),
-            "model-gateway",
-            first_url,
+            first.source.clone(),
+            first.locator.clone(),
         )
     } else {
         KnowledgeDraft::new(KnowledgeKind::Hypothesis, hypothesis_claim.clone())
@@ -487,6 +544,8 @@ pub fn explore(
     Ok(DiscoveryReport {
         question,
         hypothesis_claim,
+        search_queries,
+        search_result_count,
         outcome,
         rationale,
         support_count: support.len(),
@@ -573,7 +632,7 @@ mod tests {
             sourced_evidence("صحيفة ب", "https://b.example.org/y", true),
         ];
         let (outcome, _, _) = assess_outcome(&support, &[], "سؤال؟", true);
-        assert_eq!(outcome, DiscoveryOutcome::Supported);
+        assert_eq!(outcome, DiscoveryOutcome::PartiallySupported);
     }
 
     #[test]
@@ -593,7 +652,38 @@ mod tests {
             sourced_evidence("مختبر ب", "https://lab-b.example.org/r", false),
         ];
         let (outcome, _, _) = assess_outcome(&[], &counter, "سؤال؟", true);
-        assert_eq!(outcome, DiscoveryOutcome::Refuted);
+        assert_eq!(outcome, DiscoveryOutcome::Inconclusive);
+    }
+
+    #[test]
+    #[test]
+    fn evidence_must_match_a_real_search_result_url() {
+        let model_evidence = vec![
+            sourced_evidence("موقع مزعوم", "https://fake.example.org/article", true),
+            sourced_evidence("عنوان قديم", "https://real.example.org/story", true),
+        ];
+        let returned = vec![WebSearchResult {
+            title: "العنوان الذي أعاده البحث".into(),
+            url: "https://real.example.org/story".into(),
+        }];
+        let accepted = retain_search_result_evidence(model_evidence, &returned);
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(accepted[0].source, "العنوان الذي أعاده البحث");
+        assert_eq!(accepted[0].locator, "https://real.example.org/story");
+        assert!(accepted[0].excerpt_or_note.contains("غير متحقق"));
+    }
+
+    #[test]
+    fn non_https_search_urls_are_rejected() {
+        let model_evidence = vec![
+            sourced_evidence("محلي", "http://example.org/a", true),
+            sourced_evidence("بيانات اعتماد", "https://user:pass@example.org/a", true),
+        ];
+        let returned = vec![
+            WebSearchResult { title: "محلي".into(), url: "http://example.org/a".into() },
+            WebSearchResult { title: "غير صالح".into(), url: "https://example.org/a".into() },
+        ];
+        assert!(retain_search_result_evidence(model_evidence, &returned).is_empty());
     }
 
     #[test]

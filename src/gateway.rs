@@ -217,9 +217,18 @@ fn parse_clamped(value: Option<String>, default: u32, min: u32, max: u32) -> u32
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebSearchResult {
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewayResponse {
     pub text: String,
     pub queries: Vec<String>,
+    /// URLs returned by Anthropic's actual web_search tool result blocks.
+    /// URLs mentioned only in generated text are deliberately not included.
+    pub web_search_results: Vec<WebSearchResult>,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub provider: String,
@@ -256,10 +265,20 @@ impl ModelGateway {
     /// Executes one bounded completion. Transient failures (network, 429, 5xx)
     /// are retried at most `max_retries` additional times with a short backoff.
     pub fn complete(&self, prompt: &str) -> Result<GatewayResponse, String> {
+        self.complete_with_search_limit(prompt, 3)
+    }
+
+    /// Executes one completion while enforcing the provider-side web-search
+    /// use limit as well as the caller's prompt-level limit.
+    pub fn complete_with_search_limit(
+        &self,
+        prompt: &str,
+        search_limit: u32,
+    ) -> Result<GatewayResponse, String> {
         let attempts = self.config.max_retries.saturating_add(1);
         let mut last_error: Option<RequestError> = None;
         for attempt in 1..=attempts {
-            match self.request_once(prompt) {
+            match self.request_once(prompt, search_limit) {
                 Ok(response) => {
                     eprintln!(
                         "model-usage provider={} model={} input_tokens={:?} output_tokens={:?} attempts={}",
@@ -294,9 +313,13 @@ impl ModelGateway {
             .unwrap_or_else(|| "فشل طلب النموذج دون رسالة خطأ.".to_string()))
     }
 
-    fn request_once(&self, prompt: &str) -> Result<GatewayResponse, RequestError> {
+    fn request_once(
+        &self,
+        prompt: &str,
+        search_limit: u32,
+    ) -> Result<GatewayResponse, RequestError> {
         match self.config.provider {
-            ProviderKind::Anthropic => self.request_anthropic(prompt),
+            ProviderKind::Anthropic => self.request_anthropic(prompt, search_limit),
             ProviderKind::OpenAiCompatible => self.request_openai_compatible(prompt),
         }
     }
@@ -329,14 +352,22 @@ impl ModelGateway {
         }
     }
 
-    fn request_anthropic(&self, prompt: &str) -> Result<GatewayResponse, RequestError> {
+    fn request_anthropic(
+        &self,
+        prompt: &str,
+        search_limit: u32,
+    ) -> Result<GatewayResponse, RequestError> {
         let url = format!("{}/v1/messages", self.config.base_url);
         let api_key = self.config.api_key.clone();
         let body = json!({
             "model": self.config.model,
             "max_tokens": self.config.max_tokens,
             "tools": [
-                { "type": "web_search_20250305", "name": "web_search" }
+                {
+                    "type": "web_search_20250305",
+                    "name": "web_search",
+                    "max_uses": search_limit.clamp(1, 10)
+                }
             ],
             "messages": [
                 { "role": "user", "content": prompt }
@@ -353,6 +384,7 @@ impl ModelGateway {
 
         let mut answer = String::new();
         let mut queries: Vec<String> = Vec::new();
+        let mut web_search_results: Vec<WebSearchResult> = Vec::new();
         if let Some(blocks) = parsed["content"].as_array() {
             for block in blocks {
                 match block["type"].as_str() {
@@ -362,9 +394,30 @@ impl ModelGateway {
                             answer.push('\n');
                         }
                     }
-                    Some(kind) if kind.contains("tool_use") => {
+                    Some("server_tool_use") | Some("tool_use") => {
                         if let Some(query) = block["input"]["query"].as_str() {
                             queries.push(query.to_string());
+                        }
+                    }
+                    Some("web_search_tool_result") => {
+                        let items = block["content"]
+                            .as_array()
+                            .or_else(|| block["results"].as_array());
+                        if let Some(items) = items {
+                            for item in items {
+                                let url = item["url"].as_str().unwrap_or_default().trim();
+                                if !url.starts_with("https://") {
+                                    continue;
+                                }
+                                let title = item["title"].as_str().unwrap_or_default().trim();
+                                if url.is_empty() || web_search_results.iter().any(|r| r.url == url) {
+                                    continue;
+                                }
+                                web_search_results.push(WebSearchResult {
+                                    title: title.to_string(),
+                                    url: url.to_string(),
+                                });
+                            }
                         }
                     }
                     _ => {}
@@ -380,6 +433,7 @@ impl ModelGateway {
         Ok(GatewayResponse {
             text: answer.trim().to_string(),
             queries,
+            web_search_results,
             input_tokens: parsed["usage"]["input_tokens"].as_u64(),
             output_tokens: parsed["usage"]["output_tokens"].as_u64(),
             provider: self.config.provider.label().to_string(),
@@ -419,6 +473,7 @@ impl ModelGateway {
         Ok(GatewayResponse {
             text: answer,
             queries: Vec::new(),
+            web_search_results: Vec::new(),
             input_tokens: parsed["usage"]["prompt_tokens"].as_u64(),
             output_tokens: parsed["usage"]["completion_tokens"].as_u64(),
             provider: self.config.provider.label().to_string(),

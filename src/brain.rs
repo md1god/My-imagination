@@ -6,11 +6,12 @@
 //! the persistent organism can run explicit offline local-check cycles when
 //! no cloud credentials are configured.
 
-use crate::gateway::{GatewayResponse, ModelGateway};
+use crate::gateway::{GatewayResponse, ModelGateway, WebSearchResult};
 
 pub struct ResearchResult {
     pub answer: String,
     pub queries: Vec<String>,
+    pub web_search_results: Vec<WebSearchResult>,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub provider: String,
@@ -53,10 +54,21 @@ impl Brain {
 
     /// Runs one bounded research completion through the configured cloud provider.
     pub fn research(&self, prompt: &str) -> Result<ResearchResult, String> {
-        let response: GatewayResponse = self.gateway.complete(prompt)?;
+        self.research_with_search_limit(prompt, 3)
+    }
+
+    pub fn research_with_search_limit(
+        &self,
+        prompt: &str,
+        search_limit: u32,
+    ) -> Result<ResearchResult, String> {
+        let response: GatewayResponse = self
+            .gateway
+            .complete_with_search_limit(prompt, search_limit)?;
         Ok(ResearchResult {
             answer: response.text,
             queries: response.queries,
+            web_search_results: response.web_search_results,
             input_tokens: response.input_tokens,
             output_tokens: response.output_tokens,
             provider: response.provider,
