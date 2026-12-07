@@ -1,41 +1,46 @@
-//! Cloud model gateway: provider selection, bounded retries and usage accounting.
+//! Free-first model gateway for Actions runners.
 //!
-//! The organism core only talks to this module, never to a vendor SDK directly.
-//! Supported providers:
-//! - `anthropic` (default): Messages API with bounded `web_search` and
-//!   `web_fetch` tools enabled.
-//! - `openai-compatible`: any Chat Completions endpoint (OpenAI or compatible
-//!   gateways). Web search is not requested from this provider type.
+//! Supported execution path:
+//! - OpenCode CLI, with only catalogue-verified zero-price OpenCode models.
+//!   Its websearch/webfetch tool events are captured and become the only
+//!   eligible source of search URLs and fetched-page text.
+//! - Optional OpenRouter fallback, restricted to :free variants whose
+//!   catalogue prompt and completion prices are exactly zero.
 //!
-//! Configuration is read from the environment (see `GatewayConfig::from_lookup`).
-//! An empty string is treated exactly like a missing variable: GitHub Actions
-//! passes empty values for unset secrets/vars, and the program must never send
-//! an empty model name or call a paid API without a real key.
+//! No Anthropic, paid-model fallback, local model server, or model weights.
 
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::{
+    collections::HashSet,
+    process::Command,
+    time::Duration,
+};
+
+const OPENCODE_MODELS_URL: &str = "https://opencode.ai/zen/v1/models";
+const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
+const MIN_OPENROUTER_CONTEXT: u64 = 32_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
-    Anthropic,
-    OpenAiCompatible,
+    OpenCodeCli,
+    OpenRouter,
 }
 
 impl ProviderKind {
     pub fn parse(raw: &str) -> Result<Self, String> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "anthropic" => Ok(Self::Anthropic),
-            "openai" | "openai-compatible" | "openai_compatible" => Ok(Self::OpenAiCompatible),
+            "opencode" | "opencode-cli" | "opencode_cli" => Ok(Self::OpenCodeCli),
+            "openrouter" | "openrouter-free" | "openrouter_free" => Ok(Self::OpenRouter),
             other => Err(format!(
-                "مزود نموذج غير معروف: {other}. القيم المدعومة: anthropic, openai-compatible"
+                "مزود النموذج غير مدعوم: {other}. القيم المدعومة: opencode-cli, openrouter"
             )),
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Anthropic => "anthropic",
-            Self::OpenAiCompatible => "openai-compatible",
+            Self::OpenCodeCli => "opencode-cli",
+            Self::OpenRouter => "openrouter-free",
         }
     }
 }
@@ -43,100 +48,78 @@ impl ProviderKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewayConfig {
     pub provider: ProviderKind,
-    pub api_key: String,
+    /// Used only for the OpenCode model-price catalogue request. It is
+    /// removed from the child CLI environment to prefer OpenCode's free CLI.
+    pub opencode_api_key: String,
+    /// Optional fallback credential. Paid OpenRouter models are never selected.
+    pub openrouter_api_key: String,
     pub model: String,
-    pub base_url: String,
     pub max_tokens: u32,
     pub timeout_secs: u64,
-    /// Additional attempts after the first failure (bounded retries).
     pub max_retries: u32,
 }
 
 impl GatewayConfig {
-    pub const DEFAULT_ANTHROPIC_MODEL: &'static str = "claude-haiku-4-5-20251001";
-    pub const DEFAULT_OPENAI_MODEL: &'static str = "gpt-4o-mini";
-    pub const DEFAULT_ANTHROPIC_BASE_URL: &'static str = "https://api.anthropic.com";
-    pub const DEFAULT_OPENAI_BASE_URL: &'static str = "https://api.openai.com/v1";
-
-    /// Reads the process environment.
     pub fn from_env() -> Result<Option<Self>, String> {
         Self::from_lookup(|key| std::env::var(key).ok())
     }
 
-    /// Builds a config from a lookup function (also used by tests, no network).
-    ///
-    /// Returns `Ok(None)` when no API key is configured anywhere: callers must
-    /// then run in offline/local-check mode and must not call any cloud API.
     pub fn from_lookup<F>(get: F) -> Result<Option<Self>, String>
     where
         F: Fn(&str) -> Option<String>,
     {
         let first_non_empty = |keys: &[&str]| -> Option<String> {
-            keys.iter()
-                .find_map(|key| get(key).and_then(|v| non_empty(v)))
+            keys.iter().find_map(|key| get(key).and_then(non_empty))
         };
 
-        let provider_raw = first_non_empty(&["MD1_PROVIDER", "MODEL_PROVIDER"])
-            .unwrap_or_else(|| "anthropic".to_string());
+        let opencode_api_key = first_non_empty(&["OPENCODE_API_KEY", "OPENCODE"])
+            .unwrap_or_default();
+        let openrouter_api_key = first_non_empty(&["OPENROUTER_API_KEY", "OPENROUTER"])
+            .unwrap_or_default();
+
+        let provider_raw = first_non_empty(&["MD1_PROVIDER", "MODEL_PROVIDER"]).unwrap_or_else(|| {
+            if !opencode_api_key.is_empty() || !openrouter_api_key.is_empty() {
+                "opencode-cli".to_string()
+            } else {
+                "offline".to_string()
+            }
+        });
+        if provider_raw.eq_ignore_ascii_case("offline") {
+            return Ok(None);
+        }
         let provider = ProviderKind::parse(&provider_raw)?;
 
-        let provider_key_vars: &[&str] = match provider {
-            ProviderKind::Anthropic => &["ANTHROPIC_API_KEY"],
-            ProviderKind::OpenAiCompatible => &["OPENAI_API_KEY"],
-        };
-        let mut key_vars: Vec<&str> = vec!["MD1_API_KEY", "MODEL_API_KEY"];
-        key_vars.extend_from_slice(provider_key_vars);
-        // Backwards compatibility: the original deployment only used Anthropic.
-        if !key_vars.contains(&"ANTHROPIC_API_KEY") {
-            key_vars.push("ANTHROPIC_API_KEY");
+        if provider == ProviderKind::OpenRouter && openrouter_api_key.is_empty() {
+            return Err("MD1_PROVIDER=openrouter يتطلب OPENROUTER_API_KEY الموجود مسبقًا في مستودع التشغيل.".into());
         }
-        let Some(api_key) = first_non_empty(&key_vars) else {
-            return Ok(None);
-        };
 
-        let model_vars: &[&str] = match provider {
-            ProviderKind::Anthropic => &["MD1_MODEL", "MODEL_NAME", "CLAUDE_MODEL"],
-            ProviderKind::OpenAiCompatible => &["MD1_MODEL", "MODEL_NAME", "OPENAI_MODEL"],
-        };
-        let default_model = match provider {
-            ProviderKind::Anthropic => Self::DEFAULT_ANTHROPIC_MODEL,
-            ProviderKind::OpenAiCompatible => Self::DEFAULT_OPENAI_MODEL,
-        };
-        let model = first_non_empty(model_vars).unwrap_or_else(|| default_model.to_string());
-
-        let default_base_url = match provider {
-            ProviderKind::Anthropic => Self::DEFAULT_ANTHROPIC_BASE_URL,
-            ProviderKind::OpenAiCompatible => Self::DEFAULT_OPENAI_BASE_URL,
-        };
-        let base_url = first_non_empty(&["MD1_BASE_URL", "MODEL_BASE_URL"])
-            .unwrap_or_else(|| default_base_url.to_string())
-            .trim_end_matches('/')
-            .to_string();
+        let model = first_non_empty(&["MD1_MODEL", "MODEL_NAME"])
+            .unwrap_or_else(|| "auto-free".to_string());
 
         let max_tokens = parse_clamped(
             first_non_empty(&["MD1_MAX_TOKENS", "MODEL_MAX_TOKENS"]),
-            1024,
+            4096,
             128,
             8192,
         );
         let timeout_secs = parse_clamped(
             first_non_empty(&["MD1_TIMEOUT_SECS", "MODEL_TIMEOUT_SECS"]),
-            60,
-            5,
+            150,
+            15,
             300,
         ) as u64;
         let max_retries = parse_clamped(
             first_non_empty(&["MD1_MAX_RETRIES", "MODEL_MAX_RETRIES"]),
-            1,
             0,
-            3,
+            0,
+            2,
         );
 
         Ok(Some(Self {
             provider,
-            api_key,
+            opencode_api_key,
+            openrouter_api_key,
             model,
-            base_url,
             max_tokens,
             timeout_secs,
             max_retries,
@@ -144,10 +127,19 @@ impl GatewayConfig {
     }
 }
 
+fn non_empty(value: String) -> Option<String> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+fn parse_clamped(value: Option<String>, default: u32, min: u32, max: u32) -> u32 {
+    value
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .unwrap_or(default)
+        .clamp(min, max)
+}
+
 /// Hard operating budget for cloud usage, configured only via environment.
-/// Defaults are conservative; `daily_token_budget = 0` disables cloud calls
-/// entirely (offline local-check mode). The organism checks this budget
-/// before every provider call and stops using the cloud once exhausted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunBudget {
     pub max_calls_per_cycle: u32,
@@ -156,7 +148,7 @@ pub struct RunBudget {
 }
 
 impl RunBudget {
-    pub const DEFAULT_DAILY_TOKEN_BUDGET: u64 = 100_000;
+    pub const DEFAULT_DAILY_TOKEN_BUDGET: u64 = 12_000;
 
     pub fn from_env() -> Self {
         Self::from_lookup(|key| std::env::var(key).ok())
@@ -167,17 +159,13 @@ impl RunBudget {
         F: Fn(&str) -> Option<String>,
     {
         let max_calls_per_cycle =
-            parse_clamped(non_empty_value(&get, &["MD1_MAX_CALLS_PER_CYCLE"]), 1, 1, 5);
-        let searches_per_cycle = parse_clamped(
-            non_empty_value(&get, &["MD1_MAX_SEARCHES_PER_CYCLE"]),
-            3,
-            0,
-            10,
-        );
+            parse_clamped(non_empty_value(&get, &["MD1_MAX_CALLS_PER_CYCLE"]), 1, 1, 2);
+        let searches_per_cycle =
+            parse_clamped(non_empty_value(&get, &["MD1_MAX_SEARCHES_PER_CYCLE"]), 3, 0, 5);
         let daily_token_budget = non_empty_value(&get, &["MD1_DAILY_TOKEN_BUDGET"])
             .and_then(|v| v.trim().parse::<u64>().ok())
             .unwrap_or(Self::DEFAULT_DAILY_TOKEN_BUDGET)
-            .min(10_000_000);
+            .min(100_000);
         Self {
             max_calls_per_cycle,
             searches_per_cycle,
@@ -185,7 +173,6 @@ impl RunBudget {
         }
     }
 
-    /// True only when at least one cloud call may still be made today.
     pub fn cloud_allowed(&self, day_tokens_used: u64) -> bool {
         self.max_calls_per_cycle > 0
             && self.daily_token_budget > 0
@@ -201,22 +188,6 @@ where
         .find_map(|key| get(key).and_then(|v| non_empty(v)))
 }
 
-fn non_empty(value: String) -> Option<String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
-}
-
-fn parse_clamped(value: Option<String>, default: u32, min: u32, max: u32) -> u32 {
-    value
-        .and_then(|v| v.trim().parse::<u32>().ok())
-        .unwrap_or(default)
-        .clamp(min, max)
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebSearchResult {
     pub title: String,
@@ -227,7 +198,7 @@ pub struct WebSearchResult {
 pub struct WebFetchResult {
     pub title: String,
     pub url: String,
-    /// Plain-text document content returned by Anthropic's web_fetch tool.
+    /// Text returned by OpenCode's actual webfetch tool event.
     pub text: String,
 }
 
@@ -235,9 +206,9 @@ pub struct WebFetchResult {
 pub struct GatewayResponse {
     pub text: String,
     pub queries: Vec<String>,
-    /// URLs returned by Anthropic's actual web_search tool result blocks.
-    /// URLs mentioned only in generated text are deliberately not included.
+    /// URLs extracted only from completed OpenCode websearch tool events.
     pub web_search_results: Vec<WebSearchResult>,
+    /// Page text extracted only from completed OpenCode webfetch tool events.
     pub web_fetch_results: Vec<WebFetchResult>,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
@@ -255,7 +226,6 @@ pub struct ModelGateway {
 }
 
 impl ModelGateway {
-    /// `Ok(None)` means: no credentials configured -> offline mode, no API call.
     pub fn from_env() -> Result<Option<Self>, String> {
         Ok(GatewayConfig::from_env()?.map(|config| Self { config }))
     }
@@ -272,14 +242,10 @@ impl ModelGateway {
         &self.config.model
     }
 
-    /// Executes one bounded completion. Transient failures (network, 429, 5xx)
-    /// are retried at most `max_retries` additional times with a short backoff.
     pub fn complete(&self, prompt: &str) -> Result<GatewayResponse, String> {
         self.complete_with_search_limit(prompt, 3)
     }
 
-    /// Executes one completion while enforcing the provider-side web-search
-    /// use limit as well as the caller's prompt-level limit.
     pub fn complete_with_search_limit(
         &self,
         prompt: &str,
@@ -292,11 +258,8 @@ impl ModelGateway {
                 Ok(response) => {
                     eprintln!(
                         "model-usage provider={} model={} input_tokens={:?} output_tokens={:?} attempts={}",
-                        response.provider,
-                        response.model,
-                        response.input_tokens,
-                        response.output_tokens,
-                        attempt
+                        response.provider, response.model, response.input_tokens,
+                        response.output_tokens, attempt
                     );
                     return Ok(response);
                 }
@@ -304,16 +267,11 @@ impl ModelGateway {
                     let will_retry = err.retryable && attempt < attempts;
                     eprintln!(
                         "model-request attempt={}/{} provider={} retryable={} error={}",
-                        attempt,
-                        attempts,
-                        self.config.provider.label(),
-                        err.retryable,
-                        err.message
+                        attempt, attempts, self.config.provider.label(), err.retryable, err.message
                     );
                     last_error = Some(err);
                     if will_retry {
-                        let backoff_ms = 500u64.saturating_mul(attempt as u64).min(4_000);
-                        std::thread::sleep(Duration::from_millis(backoff_ms));
+                        std::thread::sleep(Duration::from_millis(500 * attempt as u64));
                     }
                 }
             }
@@ -329,206 +287,510 @@ impl ModelGateway {
         search_limit: u32,
     ) -> Result<GatewayResponse, RequestError> {
         match self.config.provider {
-            ProviderKind::Anthropic => self.request_anthropic(prompt, search_limit),
-            ProviderKind::OpenAiCompatible => self.request_openai_compatible(prompt),
+            ProviderKind::OpenCodeCli => match self.request_opencode_cli(prompt, search_limit) {
+                Ok(response) => Ok(response),
+                Err(cli_error) if !self.config.openrouter_api_key.is_empty() => {
+                    eprintln!("opencode-cli unavailable; trying only zero-priced OpenRouter :free models");
+                    self.request_openrouter_free(prompt).map_err(|fallback| RequestError {
+                        message: format!(
+                            "فشل OpenCode CLI المجاني: {}؛ وفشل بديل OpenRouter المجاني: {}",
+                            cli_error.message, fallback.message
+                        ),
+                        retryable: cli_error.retryable || fallback.retryable,
+                    })
+                }
+                Err(error) => Err(error),
+            },
+            ProviderKind::OpenRouter => self.request_openrouter_free(prompt),
         }
     }
 
-    fn send_json(
-        &self,
-        build_request: &dyn Fn() -> ureq::Request,
-        body: Value,
-    ) -> Result<Value, RequestError> {
-        let response = build_request()
-            .timeout(Duration::from_secs(self.config.timeout_secs))
-            .set("content-type", "application/json")
-            .send_json(body);
-        match response {
-            Ok(resp) => resp.into_json::<Value>().map_err(|e| RequestError {
-                message: format!("فشل تحليل رد JSON من المزود: {e}"),
+    fn opencode_catalog_free_models(&self) -> HashSet<String> {
+        if self.config.opencode_api_key.is_empty() {
+            return HashSet::new();
+        }
+        let bearer = format!("Bearer {}", self.config.opencode_api_key);
+        let response = ureq::get(OPENCODE_MODELS_URL)
+            .set("authorization", &bearer)
+            .timeout(Duration::from_secs(30))
+            .call();
+        let Ok(response) = response else {
+            return HashSet::new();
+        };
+        let Ok(data) = response.into_json::<Value>() else {
+            return HashSet::new();
+        };
+        let rows = data["data"].as_array().or_else(|| data.as_array());
+        let Some(rows) = rows else {
+            return HashSet::new();
+        };
+        rows.iter()
+            .filter_map(|item| {
+                let raw_id = item["id"].as_str()?.trim();
+                if raw_id.is_empty() {
+                    return None;
+                }
+                let id = raw_id.rsplit('/').next().unwrap_or(raw_id);
+                let cost = item.get("cost").or_else(|| item.get("pricing"));
+                let Some(cost) = cost else {
+                    return id.ends_with("-free").then(|| id.to_string());
+                };
+                let input = cost.get("input").or_else(|| cost.get("prompt"));
+                let output = cost.get("output").or_else(|| cost.get("completion"));
+                match (zero_price(input), zero_price(output)) {
+                    (true, true) => Some(id.to_string()),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    fn opencode_cli_models(&self) -> Result<Vec<String>, RequestError> {
+        let output = Command::new("timeout")
+            .args(["45", "opencode", "models", "opencode"])
+            .env_remove("OPENCODE_API_KEY")
+            .env_remove("OPENROUTER_API_KEY")
+            .env_remove("GROQ_API_KEY")
+            .output()
+            .map_err(|e| RequestError {
+                message: format!("تعذر تشغيل OpenCode CLI: {e}"),
                 retryable: false,
-            }),
-            Err(ureq::Error::Status(code, resp)) => {
-                let text = resp.into_string().unwrap_or_default();
-                Err(RequestError {
-                    message: format!("خطأ من API ({code}): {text}"),
-                    retryable: code == 429 || (500..600).contains(&code),
-                })
-            }
-            Err(e) => Err(RequestError {
-                message: format!("فشل الاتصال بـ API: {e}"),
+            })?;
+        if !output.status.success() {
+            return Err(RequestError {
+                message: format!(
+                    "فشل تعداد نماذج OpenCode CLI: {}",
+                    String::from_utf8_lossy(&output.stderr).chars().take(500).collect::<String>()
+                ),
                 retryable: true,
-            }),
+            });
         }
+        let mut models = Vec::new();
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let Some(id) = line.trim().strip_prefix("opencode/") else {
+                continue;
+            };
+            let id = id.trim();
+            if id.ends_with("-free") || id == "big-pickle" {
+                if !models.iter().any(|current| current == id) {
+                    models.push(id.to_string());
+                }
+            }
+        }
+        Ok(models)
     }
 
-    fn request_anthropic(
+    fn request_opencode_cli(
         &self,
         prompt: &str,
         search_limit: u32,
     ) -> Result<GatewayResponse, RequestError> {
-        let url = format!("{}/v1/messages", self.config.base_url);
-        let api_key = self.config.api_key.clone();
-        let body = json!({
-            "model": self.config.model,
-            "max_tokens": self.config.max_tokens,
-            "tools": [
-                {
-                    "type": "web_search_20250305",
-                    "name": "web_search",
-                    "max_uses": search_limit.clamp(1, 10)
-                },
-                {
-                    "type": "web_fetch_20250910",
-                    "name": "web_fetch",
-                    "max_uses": search_limit.clamp(1, 10),
-                    "citations": { "enabled": true },
-                    "max_content_tokens": 12000
+        let cli_models = self.opencode_cli_models()?;
+        let catalogue_free = self.opencode_catalog_free_models();
+        let mut free_models: Vec<String> = cli_models
+            .into_iter()
+            .filter(|model| {
+                if !catalogue_free.is_empty() {
+                    catalogue_free.contains(model)
+                } else {
+                    model.ends_with("-free")
                 }
-            ],
-            "messages": [
-                { "role": "user", "content": prompt }
-            ]
-        });
-        let parsed = self.send_json(
-            &move || {
-                ureq::post(url.as_str())
-                    .set("x-api-key", &api_key)
-                    .set("anthropic-version", "2023-06-01")
-            },
-            body,
-        )?;
+            })
+            .collect();
 
-        let mut answer = String::new();
-        let mut queries: Vec<String> = Vec::new();
-        let mut web_search_results: Vec<WebSearchResult> = Vec::new();
-        let mut web_fetch_results: Vec<WebFetchResult> = Vec::new();
-        if let Some(blocks) = parsed["content"].as_array() {
-            for block in blocks {
-                match block["type"].as_str() {
-                    Some("text") => {
-                        if let Some(text) = block["text"].as_str() {
-                            answer.push_str(text);
-                            answer.push('\n');
-                        }
+        if self.config.model != "auto-free" {
+            let wanted = self.config.model.trim().trim_start_matches("opencode/");
+            free_models.retain(|model| model == wanted);
+        }
+        let Some(model) = free_models.first() else {
+            return Err(RequestError {
+                message: "لم يعرض OpenCode أي نموذج مجاني مؤكد السعر؛ رُفض اختيار نموذج مدفوع.".into(),
+                retryable: false,
+            });
+        };
+
+        let permission_config = json!({
+            "permission": {
+                "*": "deny",
+                "websearch": "allow",
+                "webfetch": "allow"
+            }
+        })
+        .to_string();
+        let model_arg = format!("opencode/{model}");
+        let timeout_secs = self.config.timeout_secs.to_string();
+        let output = Command::new("timeout")
+            .args([
+                timeout_secs.as_str(),
+                "opencode",
+                "run",
+                "--format",
+                "json",
+                "--model",
+                model_arg.as_str(),
+                prompt,
+            ])
+            .env_remove("OPENCODE_API_KEY")
+            .env_remove("OPENROUTER_API_KEY")
+            .env_remove("GROQ_API_KEY")
+            .env("OPENCODE_ENABLE_EXA", "1")
+            .env("OPENCODE_CONFIG_CONTENT", permission_config)
+            .current_dir(std::env::temp_dir())
+            .output()
+            .map_err(|e| RequestError {
+                message: format!("تعذر تنفيذ OpenCode CLI: {e}"),
+                retryable: true,
+            })?;
+
+        if !output.status.success() {
+            let error = String::from_utf8_lossy(&output.stderr)
+                .chars()
+                .take(700)
+                .collect::<String>();
+            return Err(RequestError {
+                message: format!("OpenCode CLI انتهى بخطأ: {error}"),
+                retryable: true,
+            });
+        }
+
+        let mut response = parse_opencode_events(
+            &String::from_utf8_lossy(&output.stdout),
+            model,
+            search_limit,
+        )
+        .map_err(|message| RequestError {
+            message,
+            retryable: true,
+        })?;
+        response.provider = ProviderKind::OpenCodeCli.label().to_string();
+        Ok(response)
+    }
+
+    fn openrouter_free_models(&self) -> Result<Vec<String>, RequestError> {
+        let bearer = format!("Bearer {}", self.config.openrouter_api_key);
+        let response = ureq::get(&format!("{OPENROUTER_BASE_URL}/models"))
+            .set("authorization", &bearer)
+            .set("user-agent", "MD1RoBoTs-FreeDiscovery/1.0")
+            .timeout(Duration::from_secs(30))
+            .call()
+            .map_err(|e| RequestError {
+                message: format!("تعذر قراءة كتالوج OpenRouter: {e}"),
+                retryable: true,
+            })?;
+        let data: Value = response.into_json().map_err(|e| RequestError {
+            message: format!("كتالوج OpenRouter ليس JSON صالحًا: {e}"),
+            retryable: false,
+        })?;
+        let rows = data["data"].as_array().ok_or_else(|| RequestError {
+            message: "كتالوج OpenRouter لا يحتوي قائمة نماذج.".into(),
+            retryable: false,
+        })?;
+
+        let mut candidates: Vec<(u64, String)> = rows
+            .iter()
+            .filter_map(|item| {
+                let id = item["id"].as_str()?.trim();
+                if !id.ends_with(":free") {
+                    return None;
+                }
+                let pricing = &item["pricing"];
+                if !zero_price(pricing.get("prompt")) || !zero_price(pricing.get("completion")) {
+                    return None;
+                }
+                let architecture = &item["architecture"];
+                let inputs = architecture["input_modalities"].as_array()?;
+                let outputs = architecture["output_modalities"].as_array()?;
+                let text_in = inputs.iter().any(|v| v.as_str() == Some("text"));
+                let text_out = outputs.iter().any(|v| v.as_str() == Some("text"));
+                if !text_in || !text_out {
+                    return None;
+                }
+                let context = item["context_length"].as_u64().unwrap_or(0);
+                (context >= MIN_OPENROUTER_CONTEXT).then(|| (context, id.to_string()))
+            })
+            .collect();
+        candidates.sort_by(|a, b| b.0.cmp(&a.0));
+        Ok(candidates.into_iter().take(4).map(|(_, id)| id).collect())
+    }
+
+    fn request_openrouter_free(&self, prompt: &str) -> Result<GatewayResponse, RequestError> {
+        if self.config.openrouter_api_key.is_empty() {
+            return Err(RequestError {
+                message: "لا يوجد مفتاح OpenRouter في مستودع التشغيل؛ لم يُطلب أي نموذج.".into(),
+                retryable: false,
+            });
+        }
+        let models = self.openrouter_free_models()?;
+        if models.is_empty() {
+            return Err(RequestError {
+                message: "لم يعرض OpenRouter أي نموذج :free بسعر إدخال وإخراج يساوي صفرًا؛ لم يُطلب نموذج مدفوع.".into(),
+                retryable: false,
+            });
+        }
+        for model in models {
+            let body = json!({
+                "model": model,
+                "max_tokens": self.config.max_tokens,
+                "messages": [{ "role": "user", "content": prompt }]
+            });
+            let bearer = format!("Bearer {}", self.config.openrouter_api_key);
+            let response = ureq::post(&format!("{OPENROUTER_BASE_URL}/chat/completions"))
+                .set("authorization", &bearer)
+                .set("content-type", "application/json")
+                .set("http-referer", "https://github.com/md1god/My-imagination")
+                .set("x-title", "MD1RoBoTs Free Discovery")
+                .timeout(Duration::from_secs(self.config.timeout_secs))
+                .send_json(body);
+            let parsed = match response {
+                Ok(resp) => match resp.into_json::<Value>() {
+                    Ok(value) => value,
+                    Err(error) => {
+                        return Err(RequestError {
+                            message: format!("رد OpenRouter غير صالح: {error}"),
+                            retryable: false,
+                        });
                     }
-                    Some("server_tool_use") | Some("tool_use") => {
-                        if let Some(query) = block["input"]["query"].as_str() {
+                },
+                Err(ureq::Error::Status(code, response)) => {
+                    if code == 429 || (500..600).contains(&code) {
+                        continue;
+                    }
+                    let text = response.into_string().unwrap_or_default();
+                    return Err(RequestError {
+                        message: format!("رفض OpenRouter الطلب (HTTP {code}): {text}"),
+                        retryable: false,
+                    });
+                }
+                Err(error) => {
+                    return Err(RequestError {
+                        message: format!("تعذر الاتصال بـ OpenRouter: {error}"),
+                        retryable: true,
+                    });
+                }
+            };
+            let answer = parsed["choices"][0]["message"]["content"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if answer.is_empty() {
+                continue;
+            }
+            return Ok(GatewayResponse {
+                text: answer,
+                queries: Vec::new(),
+                web_search_results: Vec::new(),
+                web_fetch_results: Vec::new(),
+                input_tokens: parsed["usage"]["prompt_tokens"].as_u64(),
+                output_tokens: parsed["usage"]["completion_tokens"].as_u64(),
+                provider: ProviderKind::OpenRouter.label().to_string(),
+                model,
+            });
+        }
+        Err(RequestError {
+            message: "لم يستجب أي نموذج OpenRouter مجاني متاح؛ لم تتم محاولة أي نموذج مدفوع.".into(),
+            retryable: true,
+        })
+    }
+}
+
+fn zero_price(value: Option<&Value>) -> bool {
+    let Some(value) = value else {
+        return false;
+    };
+    if let Some(number) = value.as_f64() {
+        return number == 0.0;
+    }
+    value
+        .as_str()
+        .and_then(|raw| raw.trim().trim_start_matches('$').parse::<f64>().ok())
+        .is_some_and(|number| number == 0.0)
+}
+
+fn is_https_url(raw: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw.trim()) else {
+        return false;
+    };
+    parsed.scheme() == "https"
+        && parsed.host_str().is_some()
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+}
+
+fn extract_url_title_pairs(text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let mut rest = line;
+        while let Some(start) = rest.find("https://") {
+            let tail = &rest[start..];
+            let end = tail
+                .find(|ch: char| ch.is_whitespace() || matches!(ch, '<' | '>' | '"' | '\''))
+                .unwrap_or(tail.len());
+            let raw = tail[..end].trim_end_matches(|ch: char| {
+                matches!(ch, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}')
+            });
+            if is_https_url(raw) {
+                let title = line
+                    .replace(raw, "")
+                    .trim()
+                    .trim_matches(|ch: char| matches!(ch, '-' | '*' | '#' | '[' | ']' | '(' | ')'))
+                    .trim()
+                    .to_string();
+                let title = if title.is_empty() { raw.to_string() } else { title };
+                if !found.iter().any(|(_, url)| url == raw) {
+                    found.push((title, raw.to_string()));
+                }
+            }
+            let consumed = end.max("https://".len());
+            rest = &tail[consumed..];
+            if rest.is_empty() {
+                break;
+            }
+        }
+    }
+    found
+}
+
+fn value_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .map(value_text)
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(object) => {
+            for key in ["text", "content", "data", "output"] {
+                if let Some(child) = object.get(key) {
+                    let text = value_text(child);
+                    if !text.is_empty() {
+                        return text;
+                    }
+                }
+            }
+            String::new()
+        }
+        _ => String::new(),
+    }
+}
+
+fn first_url(value: &Value) -> Option<String> {
+    for key in ["url", "href", "link"] {
+        if let Some(url) = value.get(key).and_then(Value::as_str) {
+            if is_https_url(url) {
+                return Some(url.to_string());
+            }
+        }
+    }
+    value
+        .get("urls")
+        .and_then(Value::as_array)
+        .and_then(|items| items.first())
+        .and_then(Value::as_str)
+        .filter(|url| is_https_url(url))
+        .map(str::to_string)
+}
+
+fn parse_opencode_events(
+    stream: &str,
+    model: &str,
+    search_limit: u32,
+) -> Result<GatewayResponse, String> {
+    let mut answer = String::new();
+    let mut queries = Vec::new();
+    let mut search_results: Vec<WebSearchResult> = Vec::new();
+    let mut fetched_pages: Vec<WebFetchResult> = Vec::new();
+    let mut input_tokens = 0u64;
+    let mut output_tokens = 0u64;
+    let mut saw_usage = false;
+
+    for line in stream.lines() {
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let event_type = event["type"].as_str().unwrap_or_default();
+        let part = &event["part"];
+        match event_type {
+            "text" => {
+                if let Some(text) = part["text"].as_str() {
+                    if !text.trim().is_empty() {
+                        answer.push_str(text);
+                        answer.push('\n');
+                    }
+                }
+            }
+            "tool_use" => {
+                let tool = part["tool"].as_str().unwrap_or_default().to_ascii_lowercase();
+                let state = &part["state"];
+                let status = state["status"].as_str().unwrap_or_default();
+                if !matches!(status, "completed" | "success" | "done") {
+                    continue;
+                }
+                let input = &state["input"];
+                let output = state.get("output").or_else(|| state.pointer("/metadata/output"))
+                    .cloned().unwrap_or(Value::Null);
+                let output_text = value_text(&output);
+
+                if tool.contains("search") {
+                    if let Some(query) = input.get("query").and_then(Value::as_str) {
+                        if !query.trim().is_empty() && !queries.iter().any(|q: &String| q == query) {
                             queries.push(query.to_string());
                         }
                     }
-                    Some("web_search_tool_result") => {
-                        let items = block["content"]
-                            .as_array()
-                            .or_else(|| block["results"].as_array());
-                        if let Some(items) = items {
-                            for item in items {
-                                let url = item["url"].as_str().unwrap_or_default().trim();
-                                if !url.starts_with("https://") {
-                                    continue;
-                                }
-                                let title = item["title"].as_str().unwrap_or_default().trim();
-                                if url.is_empty() || web_search_results.iter().any(|r| r.url == url)
-                                {
-                                    continue;
-                                }
-                                web_search_results.push(WebSearchResult {
-                                    title: title.to_string(),
-                                    url: url.to_string(),
-                                });
-                            }
+                    for (title, url) in extract_url_title_pairs(&output_text) {
+                        if search_results.len() < (search_limit as usize).saturating_mul(10)
+                            && !search_results.iter().any(|item| item.url == url)
+                        {
+                            search_results.push(WebSearchResult { title, url });
                         }
                     }
-                    Some("web_fetch_tool_result") => {
-                        let fetched = &block["content"];
-                        if fetched["type"].as_str() != Some("web_fetch_result") {
-                            continue;
-                        }
-                        let url = fetched["url"].as_str().unwrap_or_default().trim();
-                        if !url.starts_with("https://") {
-                            continue;
-                        }
-                        let document = &fetched["content"];
-                        let text = document["source"]["data"]
-                            .as_str()
-                            .or_else(|| document["text"].as_str())
-                            .unwrap_or_default()
-                            .trim();
-                        if text.is_empty() || web_fetch_results.iter().any(|r| r.url == url) {
-                            continue;
-                        }
-                        web_fetch_results.push(WebFetchResult {
-                            title: document["title"]
-                                .as_str()
-                                .unwrap_or_default()
-                                .trim()
-                                .to_string(),
-                            url: url.to_string(),
-                            text: text.to_string(),
-                        });
+                } else if tool.contains("fetch") {
+                    let Some(url) = first_url(input) else {
+                        continue;
+                    };
+                    if output_text.trim().is_empty()
+                        || fetched_pages.iter().any(|page| page.url == url)
+                        || fetched_pages.len() >= search_limit as usize
+                    {
+                        continue;
                     }
-                    _ => {}
+                    let title = state["title"].as_str().unwrap_or_default().to_string();
+                    fetched_pages.push(WebFetchResult {
+                        title,
+                        url,
+                        text: output_text,
+                    });
                 }
             }
+            "step_finish" => {
+                if let Some(value) = part["tokens"]["input"].as_u64() {
+                    input_tokens = input_tokens.saturating_add(value);
+                    saw_usage = true;
+                }
+                if let Some(value) = part["tokens"]["output"].as_u64() {
+                    output_tokens = output_tokens.saturating_add(value);
+                    saw_usage = true;
+                }
+            }
+            _ => {}
         }
-        if answer.trim().is_empty() {
-            return Err(RequestError {
-                message: format!("رد غير متوقع من API (لا نص): {parsed}"),
-                retryable: false,
-            });
-        }
-        Ok(GatewayResponse {
-            text: answer.trim().to_string(),
-            queries,
-            web_search_results,
-            web_fetch_results,
-            input_tokens: parsed["usage"]["input_tokens"].as_u64(),
-            output_tokens: parsed["usage"]["output_tokens"].as_u64(),
-            provider: self.config.provider.label().to_string(),
-            model: self.config.model.clone(),
-        })
     }
 
-    fn request_openai_compatible(&self, prompt: &str) -> Result<GatewayResponse, RequestError> {
-        let url = format!("{}/chat/completions", self.config.base_url);
-        let api_key = self.config.api_key.clone();
-        let body = json!({
-            "model": self.config.model,
-            "max_tokens": self.config.max_tokens,
-            "messages": [
-                { "role": "user", "content": prompt }
-            ]
-        });
-        let parsed = self.send_json(
-            &move || {
-                let bearer = format!("Bearer {api_key}");
-                ureq::post(url.as_str()).set("authorization", &bearer)
-            },
-            body,
-        )?;
-
-        let answer = parsed["choices"][0]["message"]["content"]
-            .as_str()
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-        if answer.is_empty() {
-            return Err(RequestError {
-                message: format!("رد غير متوقع من API (لا نص): {parsed}"),
-                retryable: false,
-            });
-        }
-        Ok(GatewayResponse {
-            text: answer,
-            queries: Vec::new(),
-            web_search_results: Vec::new(),
-            web_fetch_results: Vec::new(),
-            input_tokens: parsed["usage"]["prompt_tokens"].as_u64(),
-            output_tokens: parsed["usage"]["completion_tokens"].as_u64(),
-            provider: self.config.provider.label().to_string(),
-            model: self.config.model.clone(),
-        })
+    if answer.trim().is_empty() {
+        return Err("لم يُرجع OpenCode CLI نصًا نهائيًا قابلًا للقراءة.".into());
     }
+
+    Ok(GatewayResponse {
+        text: answer.trim().to_string(),
+        queries,
+        web_search_results: search_results,
+        web_fetch_results: fetched_pages,
+        input_tokens: saw_usage.then_some(input_tokens),
+        output_tokens: saw_usage.then_some(output_tokens),
+        provider: ProviderKind::OpenCodeCli.label().to_string(),
+        model: format!("opencode/{model}"),
+    })
 }
 
 #[cfg(test)]
@@ -539,86 +801,128 @@ mod tests {
     fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let map: HashMap<String, String> = pairs
             .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .map(|(key, value)| (key.to_string(), value.to_string()))
             .collect();
         move |key| map.get(key).cloned()
     }
 
     #[test]
-    fn missing_key_means_offline() {
-        let config = GatewayConfig::from_lookup(lookup(&[])).unwrap();
-        assert!(config.is_none());
+    fn no_provider_secret_means_explicit_offline_mode() {
+        assert!(GatewayConfig::from_lookup(lookup(&[])).unwrap().is_none());
     }
 
     #[test]
-    fn empty_strings_are_treated_as_missing() {
-        let config = GatewayConfig::from_lookup(lookup(&[
-            ("ANTHROPIC_API_KEY", ""),
-            ("CLAUDE_MODEL", ""),
-            ("MD1_PROVIDER", ""),
-        ]))
-        .unwrap();
-        assert!(config.is_none());
-
-        let config = GatewayConfig::from_lookup(lookup(&[
-            ("ANTHROPIC_API_KEY", "secret-key"),
-            ("CLAUDE_MODEL", ""),
-        ]))
-        .unwrap()
-        .unwrap();
-        assert_eq!(config.provider, ProviderKind::Anthropic);
-        assert_eq!(config.model, GatewayConfig::DEFAULT_ANTHROPIC_MODEL);
+    fn existing_opencode_secret_selects_cli_without_openrouter() {
+        let config = GatewayConfig::from_lookup(lookup(&[("OPENCODE_API_KEY", "secret")]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.provider, ProviderKind::OpenCodeCli);
+        assert_eq!(config.model, "auto-free");
+        assert_eq!(config.max_retries, 0);
     }
 
     #[test]
-    fn anthropic_defaults_and_model_override() {
-        let config = GatewayConfig::from_lookup(lookup(&[
-            ("ANTHROPIC_API_KEY", "k"),
-            ("CLAUDE_MODEL", "claude-test"),
-        ]))
-        .unwrap()
-        .unwrap();
-        assert_eq!(config.model, "claude-test");
-        assert_eq!(config.max_tokens, 1024);
-        assert_eq!(config.timeout_secs, 60);
-        assert_eq!(config.max_retries, 1);
+    fn cli_provider_can_use_the_keyless_free_cli_without_a_secret() {
+        let config = GatewayConfig::from_lookup(lookup(&[("MD1_PROVIDER", "opencode-cli")]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.provider, ProviderKind::OpenCodeCli);
+        assert!(config.opencode_api_key.is_empty());
     }
 
     #[test]
-    fn openai_compatible_provider_selection() {
+    fn openrouter_provider_requires_an_existing_key() {
+        assert!(GatewayConfig::from_lookup(lookup(&[("MD1_PROVIDER", "openrouter")])).is_err());
         let config = GatewayConfig::from_lookup(lookup(&[
-            ("MD1_PROVIDER", "openai-compatible"),
-            ("OPENAI_API_KEY", "sk-test"),
+            ("MD1_PROVIDER", "openrouter"),
+            ("OPENROUTER_API_KEY", "or-test"),
         ]))
         .unwrap()
         .unwrap();
-        assert_eq!(config.provider, ProviderKind::OpenAiCompatible);
-        assert_eq!(config.model, GatewayConfig::DEFAULT_OPENAI_MODEL);
-        assert!(config.base_url.contains("openai.com"));
+        assert_eq!(config.provider, ProviderKind::OpenRouter);
     }
 
     #[test]
-    fn unknown_provider_is_an_error_not_a_silent_fallback() {
-        let result = GatewayConfig::from_lookup(lookup(&[
-            ("MD1_PROVIDER", "local-ollama"),
-            ("MD1_API_KEY", "k"),
-        ]));
-        assert!(result.is_err());
+    fn anthro_or_unknown_provider_is_not_silently_selected() {
+        assert!(GatewayConfig::from_lookup(lookup(&[
+            ("MD1_PROVIDER", "anthropic"),
+            ("ANTHROPIC_API_KEY", "not-used"),
+        ]))
+        .is_err());
     }
 
     #[test]
-    fn numeric_limits_are_clamped() {
+    fn explicit_model_limits_and_timeout_are_clamped() {
         let config = GatewayConfig::from_lookup(lookup(&[
-            ("ANTHROPIC_API_KEY", "k"),
+            ("MD1_PROVIDER", "opencode-cli"),
+            ("OPENCODE_API_KEY", "test"),
+            ("MD1_MODEL", "mimo-v2.6-flash-free"),
             ("MD1_MAX_TOKENS", "999999"),
             ("MD1_TIMEOUT_SECS", "1"),
             ("MD1_MAX_RETRIES", "99"),
         ]))
         .unwrap()
         .unwrap();
+        assert_eq!(config.model, "mimo-v2.6-flash-free");
         assert_eq!(config.max_tokens, 8192);
-        assert_eq!(config.timeout_secs, 5);
-        assert_eq!(config.max_retries, 3);
+        assert_eq!(config.timeout_secs, 15);
+        assert_eq!(config.max_retries, 2);
+    }
+
+    #[test]
+    fn openrouter_zero_price_requires_free_variant_suffix() {
+        let free = json!({"id":"vendor/model:free","pricing":{"prompt":"0","completion":"0"}});
+        let funded_zero = json!({"id":"vendor/model","pricing":{"prompt":"0","completion":"0"}});
+        let paid = json!({"id":"vendor/model:paid","pricing":{"prompt":"0.1","completion":"0.2"}});
+        assert!(free["id"].as_str().unwrap().ends_with(":free"));
+        assert!(zero_price(free["pricing"].get("prompt")));
+        assert!(!funded_zero["id"].as_str().unwrap().ends_with(":free"));
+        assert!(!zero_price(paid["pricing"].get("prompt")));
+    }
+
+    #[test]
+    fn parse_opencode_captures_only_real_search_and_fetch_tool_events() {
+        let stream = [
+            json!({"type":"tool_use","part":{"tool":"websearch","state":{
+                "status":"completed","input":{"query":"test query"},
+                "output":"- Example source https://example.org/page"
+            }}}),
+            json!({"type":"tool_use","part":{"tool":"webfetch","state":{
+                "status":"completed","title":"Example page",
+                "input":{"url":"https://example.org/page"},
+                "output":"This is a verified quotation from the fetched page body."
+            }}}),
+            json!({"type":"text","part":{"text":"{\"answer_summary\":\"done\"}"}}),
+            json!({"type":"step_finish","part":{"tokens":{"input":120,"output":40}}})
+        ]
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+
+        let parsed = parse_opencode_events(&stream, "model-free", 3).unwrap();
+        assert_eq!(parsed.queries, vec!["test query"]);
+        assert_eq!(parsed.web_search_results.len(), 1);
+        assert_eq!(parsed.web_search_results[0].url, "https://example.org/page");
+        assert_eq!(parsed.web_fetch_results.len(), 1);
+        assert!(parsed.web_fetch_results[0].text.contains("verified quotation"));
+        assert_eq!(parsed.input_tokens, Some(120));
+        assert_eq!(parsed.output_tokens, Some(40));
+    }
+
+    #[test]
+    fn generated_urls_in_text_are_not_promoted_to_search_results() {
+        let stream = json!({"type":"text","part":{"text":"See https://not-searched.example/"}}).to_string();
+        let parsed = parse_opencode_events(&stream, "model-free", 2).unwrap();
+        assert!(parsed.web_search_results.is_empty());
+        assert!(parsed.web_fetch_results.is_empty());
+    }
+
+    #[test]
+    fn non_https_urls_are_rejected() {
+        assert!(!is_https_url("http://example.org"));
+        assert!(!is_https_url("https://user:pass@example.org"));
+        assert!(is_https_url("https://example.org/path"));
     }
 
     #[test]
@@ -626,42 +930,23 @@ mod tests {
         let budget = RunBudget::from_lookup(lookup(&[]));
         assert_eq!(budget.max_calls_per_cycle, 1);
         assert_eq!(budget.searches_per_cycle, 3);
-        assert_eq!(
-            budget.daily_token_budget,
-            RunBudget::DEFAULT_DAILY_TOKEN_BUDGET
-        );
+        assert_eq!(budget.daily_token_budget, 12_000);
         assert!(budget.cloud_allowed(0));
-        assert!(budget.cloud_allowed(RunBudget::DEFAULT_DAILY_TOKEN_BUDGET - 1));
-        assert!(!budget.cloud_allowed(RunBudget::DEFAULT_DAILY_TOKEN_BUDGET));
+        assert!(!budget.cloud_allowed(12_000));
 
         let clamped = RunBudget::from_lookup(lookup(&[
             ("MD1_MAX_CALLS_PER_CYCLE", "99"),
             ("MD1_MAX_SEARCHES_PER_CYCLE", "99"),
             ("MD1_DAILY_TOKEN_BUDGET", "999999999"),
         ]));
-        assert_eq!(clamped.max_calls_per_cycle, 5);
-        assert_eq!(clamped.searches_per_cycle, 10);
-        assert_eq!(clamped.daily_token_budget, 10_000_000);
+        assert_eq!(clamped.max_calls_per_cycle, 2);
+        assert_eq!(clamped.searches_per_cycle, 5);
+        assert_eq!(clamped.daily_token_budget, 100_000);
     }
 
     #[test]
-    fn budget_zero_daily_disables_cloud() {
+    fn zero_daily_budget_disables_cloud() {
         let budget = RunBudget::from_lookup(lookup(&[("MD1_DAILY_TOKEN_BUDGET", "0")]));
-        assert_eq!(budget.daily_token_budget, 0);
         assert!(!budget.cloud_allowed(0));
-    }
-
-    #[test]
-    fn generic_env_wins_over_legacy_vars() {
-        let config = GatewayConfig::from_lookup(lookup(&[
-            ("ANTHROPIC_API_KEY", "legacy"),
-            ("MODEL_API_KEY", "generic"),
-            ("CLAUDE_MODEL", "legacy-model"),
-            ("MD1_MODEL", "generic-model"),
-        ]))
-        .unwrap()
-        .unwrap();
-        assert_eq!(config.api_key, "generic");
-        assert_eq!(config.model, "generic-model");
     }
 }

@@ -42,22 +42,22 @@ Examples:
   cargo run -- organism status
   cargo run -- organism run 3
 
-Environment (model gateway; empty values are treated as unset):
-  MD1_PROVIDER           anthropic (default) | openai-compatible
-  MD1_API_KEY            Preferred API key for the selected provider
-  MODEL_API_KEY          Generic API key fallback
-  ANTHROPIC_API_KEY      Legacy Anthropic key (still supported)
-  OPENAI_API_KEY         Key for openai-compatible providers
-  MD1_MODEL              Model override (legacy: CLAUDE_MODEL / MODEL_NAME)
-  MD1_BASE_URL           Provider base URL override
-  MD1_MAX_TOKENS         Per-cycle output token cap, clamped 128..8192 (default 1024)
-  MD1_TIMEOUT_SECS       Per-request timeout seconds, clamped 5..300 (default 60)
-  MD1_MAX_RETRIES        Extra attempts on transient errors, clamped 0..3 (default 1)
-  MD1_MAX_CALLS_PER_CYCLE Cloud calls per cycle, clamped 1..5 (default 1)
-  MD1_MAX_SEARCHES_PER_CYCLE Web searches requested per cycle, clamped 0..10 (default 3)
-  MD1_DAILY_TOKEN_BUDGET Daily token budget; 0 disables cloud calls (default 100000)
-Without any API key, `organism cycle/run` performs an explicit offline
-local-check cycle and makes no cloud call.
+Environment (free-first model gateway; empty values are treated as unset):
+  MD1_PROVIDER           opencode-cli (default when configured) | openrouter | offline
+  OPENCODE_API_KEY       Existing OpenCode secret (catalogue price check only)
+  OPENROUTER_API_KEY     Optional existing OpenRouter secret; :free models only
+  MD1_MODEL              Optional exact free OpenCode model override; default auto-free
+  MD1_MAX_TOKENS         Output-token cap, clamped 128..8192 (default 4096)
+  MD1_TIMEOUT_SECS       OpenCode request timeout in seconds, clamped 15..300 (default 150)
+  MD1_MAX_RETRIES        Extra attempts on transient errors, clamped 0..2 (default 0)
+  MD1_MAX_CALLS_PER_CYCLE Cloud calls per cycle, clamped 1..2 (default 1)
+  MD1_MAX_SEARCHES_PER_CYCLE Search/fetch page cap, clamped 0..5 (default 3)
+  MD1_DAILY_TOKEN_BUDGET Daily token budget; 0 disables cloud calls (default 12000)
+The OpenCode CLI runs with only websearch/webfetch permissions enabled.
+It is invoked without provider secrets in its child environment; paid models
+are excluded. OpenRouter is an optional fallback restricted to :free IDs
+with zero input/output pricing. Without a configured provider, the cycle
+runs offline and does not make a cloud call.
 "#
     );
 }

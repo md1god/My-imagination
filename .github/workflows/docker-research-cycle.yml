@@ -1,228 +1,38 @@
-name: Docker Research Cycle
-
-# Bounded autonomous cycle: build the runtime image, run ONE organism cycle
-# inside Docker (cloud inference only when a provider key is configured,
-# otherwise an explicit offline local-check cycle), then persist only the
-# organism state/episode log through a separate least-privilege job.
-# GitHub-hosted runners are not a 24/7 daemon: each run resumes from the
-# last committed organism/state.json + organism/episodes.jsonl +
-# organism/knowledge.jsonl (semantic memory).
+name: Docker Offline Smoke Test
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 */6 * * *"
 
 permissions:
   contents: read
 
 concurrency:
-  group: md1-imagination-research-cycle
+  group: md1-imagination-docker-smoke
   cancel-in-progress: false
 
 jobs:
-  research:
+  smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
-      - name: Checkout main (read-only, no persisted credentials)
+      - name: Checkout source
         uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      - name: Check whether any model API key is configured
-        id: api
-        shell: bash
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
-          MD1_API_KEY: ${{ secrets.MD1_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: |
-          if [[ -n "$ANTHROPIC_API_KEY" || -n "$MODEL_API_KEY" || -n "$MD1_API_KEY" || -n "$OPENAI_API_KEY" ]]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Model API key configured: scheduled cycle will use cloud inference."
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No model API key configured: running offline local-check cycle (no cloud call)."
-          fi
-
       - name: Build isolated runtime image
-        run: docker build --pull --tag md1-imagination:ci .
+        run: docker build --pull --tag md1-imagination:smoke .
 
-      - name: Prepare persistent state directory
-        run: mkdir -p organism
-
-      - name: Run one bounded research and reflection cycle in Docker
+      - name: Run an explicitly offline cycle
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
-          MD1_API_KEY: ${{ secrets.MD1_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          MD1_PROVIDER: ${{ vars.MODEL_PROVIDER }}
-          MD1_MODEL: ${{ vars.MODEL_NAME }}
-          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
-          MD1_BASE_URL: ${{ vars.MODEL_BASE_URL }}
-          MD1_MAX_CALLS_PER_CYCLE: ${{ vars.MODEL_MAX_CALLS_PER_CYCLE }}
-          MD1_MAX_SEARCHES_PER_CYCLE: ${{ vars.MODEL_MAX_SEARCHES_PER_CYCLE }}
-          MD1_DAILY_TOKEN_BUDGET: ${{ vars.MODEL_DAILY_TOKEN_BUDGET }}
-        shell: bash
+          MD1_PROVIDER: offline
+          MD1_DAILY_TOKEN_BUDGET: "0"
         run: |
-          network_args=()
-          if [[ "${{ steps.api.outputs.enabled }}" != "true" ]]; then
-            # Defense in depth: without credentials the container gets no
-            # network at all; the program records an offline-check episode.
-            network_args=(--network none)
-          fi
-          docker run --rm \
-            --user "$(id -u):$(id -g)" \
-            "${network_args[@]}" \
+          mkdir -p organism
+          docker run --rm --network none \
             --mount "type=bind,source=$GITHUB_WORKSPACE/organism,target=/app/organism" \
-            --env ANTHROPIC_API_KEY \
-            --env MODEL_API_KEY \
-            --env MD1_API_KEY \
-            --env OPENAI_API_KEY \
-            --env MD1_PROVIDER \
-            --env MD1_MODEL \
-            --env CLAUDE_MODEL \
-            --env MD1_BASE_URL \
-            --env MD1_MAX_CALLS_PER_CYCLE \
-            --env MD1_MAX_SEARCHES_PER_CYCLE \
-            --env MD1_DAILY_TOKEN_BUDGET \
-            md1-imagination:ci organism run 1
-          echo "--- organism directory after container run ---"
-          ls -la organism
-          test -f organism/state.json && test -f organism/episodes.jsonl && test -f organism/knowledge.jsonl \
-            || { echo "::error::organism state files missing after container run"; exit 1; }
-
-      - name: Upload state for the isolated persistence job
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: organism-state
-          path: |
-            organism/state.json
-            organism/episodes.jsonl
-            organism/knowledge.jsonl
-          if-no-files-found: error
-          retention-days: 7
-
-  persist:
-    needs: research
-    if: needs.research.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - name: Checkout latest main
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
-
-      - name: Download state produced by the research container
-        uses: actions/download-artifact@v4
-        with:
-          name: organism-state
-          path: organism
-
-      - name: Validate state files before persisting
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json, os, re, sys
-
-          def fail(message):
-              print(f"::error::{message}")
-              sys.exit(1)
-
-          limits = {
-              "organism/state.json": 1_000_000,
-              "organism/episodes.jsonl": 10_000_000,
-              "organism/knowledge.jsonl": 10_000_000,
-          }
-          patterns = [re.compile(r"sk-(ant|proj)-[A-Za-z0-9_-]{8,}")]
-          for path, limit in limits.items():
-              if os.path.islink(path):
-                  fail(f"{path} is a symlink; refusing to persist")
-              if not os.path.isfile(path):
-                  fail(f"{path} is missing or not a regular file")
-              size = os.path.getsize(path)
-              if size > limit:
-                  fail(f"{path} size {size} exceeds limit {limit}")
-
-          try:
-              state = json.load(open("organism/state.json", encoding="utf-8"))
-          except Exception as exc:
-              fail(f"organism/state.json is not valid JSON: {exc}")
-          for key in ("name", "cycles", "goals", "operating_limits"):
-              if key not in state:
-                  fail(f"organism/state.json missing required key: {key}")
-          if not isinstance(state["cycles"], int) or state["cycles"] < 0:
-              fail("organism/state.json cycles must be a non-negative integer")
-
-          required = {"timestamp_unix", "cycle", "kind", "goal", "observation",
-                      "reflection", "queries", "provenance_note"}
-          count = 0
-          with open("organism/episodes.jsonl", encoding="utf-8") as handle:
-              for lineno, line in enumerate(handle, start=1):
-                  if not line.strip():
-                      continue
-                  count += 1
-                  try:
-                      episode = json.loads(line)
-                  except Exception as exc:
-                      fail(f"episodes.jsonl line {lineno} is not valid JSON: {exc}")
-                  missing = required - set(episode.keys())
-                  if missing:
-                      fail(f"episodes.jsonl line {lineno} missing keys: {sorted(missing)}")
-
-          knowledge_required = {"id", "kind", "claim", "confidence",
-                                  "verification_status", "created_at", "updated_at"}
-          knowledge_count = 0
-          with open("organism/knowledge.jsonl", encoding="utf-8") as handle:
-              for lineno, line in enumerate(handle, start=1):
-                  if not line.strip():
-                      continue
-                  knowledge_count += 1
-                  try:
-                      record = json.loads(line)
-                  except Exception as exc:
-                      fail(f"knowledge.jsonl line {lineno} is not valid JSON: {exc}")
-                  missing = knowledge_required - set(record.keys())
-                  if missing:
-                      fail(f"knowledge.jsonl line {lineno} missing keys: {sorted(missing)}")
-                  for arr in ("evidence", "related_ids", "contradicts", "open_questions"):
-                      if arr in record and not isinstance(record[arr], list):
-                          fail(f"knowledge.jsonl line {lineno}: {arr} must be a list")
-                  confidence = record.get("confidence")
-                  if not isinstance(confidence, (int, float)) or isinstance(confidence, bool) or not (0 <= confidence <= 1):
-                      fail(f"knowledge.jsonl line {lineno}: confidence must be a number in [0,1]")
-
-          for path in limits:
-              text = open(path, encoding="utf-8").read()
-              for pattern in patterns:
-                  if pattern.search(text):
-                      fail(f"{path} appears to contain an API key; refusing to persist")
-
-          print(f"validation ok: state cycles={state['cycles']}, episodes={count}, knowledge={knowledge_count}")
-          PY
-
-      - name: Persist only organism state and episode memory
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add organism/state.json organism/episodes.jsonl organism/knowledge.jsonl
-          if git diff --cached --quiet; then
-            echo "No organism state changes to persist."
-            exit 0
-          fi
-          # State-only commit: [skip ci] prevents a fruitless Rust CI run;
-          # this workflow has no push trigger, so no loop can form.
-          git commit -m "chore(organism): persist research cycle state [skip ci]"
-          git fetch origin main
-          git rebase origin/main
-          git push origin HEAD:main
+            --env MD1_PROVIDER --env MD1_DAILY_TOKEN_BUDGET \
+            md1-imagination:smoke organism run 1
+          docker run --rm --network none \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/organism,target=/app/organism" \
+            md1-imagination:smoke organism status
