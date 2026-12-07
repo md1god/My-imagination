@@ -656,7 +656,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn evidence_must_match_a_real_search_result_url() {
         let model_evidence = vec![
             sourced_evidence("موقع مزعوم", "https://fake.example.org/article", true),
