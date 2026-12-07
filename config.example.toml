@@ -1,0 +1,22 @@
+[system]
+name = "MD1RoBoTs-99"
+language = "ar"
+agent_count = 99
+council_count = 33
+agents_per_council = 3
+
+[provider]
+name = "anthropic"
+model_env = "CLAUDE_MODEL"
+api_key_env = "ANTHROPIC_API_KEY"
+# Never place real API keys in this file.
+
+[memory]
+identity_path = "identity.json"
+legacy_memory_path = "memory.json"
+research_log_path = "research/records.jsonl"
+task_log_path = "research/tasks.jsonl"
+
+[permissions]
+external_actions_require_approval = true
+automatic_model_weight_updates = false
