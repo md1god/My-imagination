@@ -11,6 +11,7 @@ mod memory;
 mod organism;
 mod scheduler;
 mod seed;
+mod semantic_memory;
 mod task;
 mod tools;
 
@@ -32,6 +33,8 @@ Commands:
   organism run [N]       Run 1..5 bounded research/reflection cycles
   evolve assess <base> <candidate>
                          Gate a candidate scorecard against a baseline (exit 1 = rejected)
+  evolve assess-discovery <base> <candidate>
+                         Gate discovery-quality metrics against a baseline (exit 1 = rejected)
   help                   Show this help
 
 Examples:
@@ -50,6 +53,9 @@ Environment (model gateway; empty values are treated as unset):
   MD1_MAX_TOKENS         Per-cycle output token cap, clamped 128..8192 (default 1024)
   MD1_TIMEOUT_SECS       Per-request timeout seconds, clamped 5..300 (default 60)
   MD1_MAX_RETRIES        Extra attempts on transient errors, clamped 0..3 (default 1)
+  MD1_MAX_CALLS_PER_CYCLE Cloud calls per cycle, clamped 1..5 (default 1)
+  MD1_MAX_SEARCHES_PER_CYCLE Web searches requested per cycle, clamped 0..10 (default 3)
+  MD1_DAILY_TOKEN_BUDGET Daily token budget; 0 disables cloud calls (default 100000)
 Without any API key, `organism cycle/run` performs an explicit offline
 local-check cycle and makes no cloud call.
 "#
@@ -108,8 +114,19 @@ fn main() {
                     _ => Err("الاستخدام: evolve assess <baseline.json> <candidate.json>".into()),
                 }
             }
+            Some("assess-discovery") => {
+                let baseline = args.get(3);
+                let candidate = args.get(4);
+                match (baseline, candidate) {
+                    (Some(b), Some(c)) => evolution::run_assess_discovery(b, c),
+                    _ => Err(
+                        "الاستخدام: evolve assess-discovery <baseline.json> <candidate.json>"
+                            .into(),
+                    ),
+                }
+            }
             _ => Err(
-                "أمر evolve غير معروف. الاستخدام: evolve assess <baseline.json> <candidate.json>"
+                "أمر evolve غير معروف. الاستخدام: evolve assess|assess-discovery <baseline.json> <candidate.json>"
                     .into(),
             ),
         },

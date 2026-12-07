@@ -143,6 +143,63 @@ impl GatewayConfig {
     }
 }
 
+/// Hard operating budget for cloud usage, configured only via environment.
+/// Defaults are conservative; `daily_token_budget = 0` disables cloud calls
+/// entirely (offline local-check mode). The organism checks this budget
+/// before every provider call and stops using the cloud once exhausted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunBudget {
+    pub max_calls_per_cycle: u32,
+    pub searches_per_cycle: u32,
+    pub daily_token_budget: u64,
+}
+
+impl RunBudget {
+    pub const DEFAULT_DAILY_TOKEN_BUDGET: u64 = 100_000;
+
+    pub fn from_env() -> Self {
+        Self::from_lookup(|key| std::env::var(key).ok())
+    }
+
+    pub fn from_lookup<F>(get: F) -> Self
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let max_calls_per_cycle =
+            parse_clamped(non_empty_value(&get, &["MD1_MAX_CALLS_PER_CYCLE"]), 1, 1, 5);
+        let searches_per_cycle = parse_clamped(
+            non_empty_value(&get, &["MD1_MAX_SEARCHES_PER_CYCLE"]),
+            3,
+            0,
+            10,
+        );
+        let daily_token_budget = non_empty_value(&get, &["MD1_DAILY_TOKEN_BUDGET"])
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(Self::DEFAULT_DAILY_TOKEN_BUDGET)
+            .min(10_000_000);
+        Self {
+            max_calls_per_cycle,
+            searches_per_cycle,
+            daily_token_budget,
+        }
+    }
+
+    /// True only when at least one cloud call may still be made today.
+    pub fn cloud_allowed(&self, day_tokens_used: u64) -> bool {
+        self.max_calls_per_cycle > 0
+            && self.daily_token_budget > 0
+            && day_tokens_used < self.daily_token_budget
+    }
+}
+
+fn non_empty_value<F>(get: &F, keys: &[&str]) -> Option<String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    keys.iter()
+        .find_map(|key| get(key).and_then(|v| non_empty(v)))
+}
+
 fn non_empty(value: String) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -458,6 +515,36 @@ mod tests {
         assert_eq!(config.max_tokens, 8192);
         assert_eq!(config.timeout_secs, 5);
         assert_eq!(config.max_retries, 3);
+    }
+
+    #[test]
+    fn budget_defaults_and_clamps() {
+        let budget = RunBudget::from_lookup(lookup(&[]));
+        assert_eq!(budget.max_calls_per_cycle, 1);
+        assert_eq!(budget.searches_per_cycle, 3);
+        assert_eq!(
+            budget.daily_token_budget,
+            RunBudget::DEFAULT_DAILY_TOKEN_BUDGET
+        );
+        assert!(budget.cloud_allowed(0));
+        assert!(budget.cloud_allowed(RunBudget::DEFAULT_DAILY_TOKEN_BUDGET - 1));
+        assert!(!budget.cloud_allowed(RunBudget::DEFAULT_DAILY_TOKEN_BUDGET));
+
+        let clamped = RunBudget::from_lookup(lookup(&[
+            ("MD1_MAX_CALLS_PER_CYCLE", "99"),
+            ("MD1_MAX_SEARCHES_PER_CYCLE", "99"),
+            ("MD1_DAILY_TOKEN_BUDGET", "999999999"),
+        ]));
+        assert_eq!(clamped.max_calls_per_cycle, 5);
+        assert_eq!(clamped.searches_per_cycle, 10);
+        assert_eq!(clamped.daily_token_budget, 10_000_000);
+    }
+
+    #[test]
+    fn budget_zero_daily_disables_cloud() {
+        let budget = RunBudget::from_lookup(lookup(&[("MD1_DAILY_TOKEN_BUDGET", "0")]));
+        assert_eq!(budget.daily_token_budget, 0);
+        assert!(!budget.cloud_allowed(0));
     }
 
     #[test]

@@ -1,5 +1,16 @@
-//! Evidence-first hypothesis tracking. Consensus is never treated as proof.
+//! Evidence-first hypothesis tracking and the discovery cycle.
+//! Consensus is never treated as proof. This module contains the legacy
+//! `Hypothesis`/`Verdict` demo types (used by `engine::run_demo`) plus the
+//! operational discovery engine that writes into the semantic memory.
+
+use crate::brain::Brain;
+use crate::semantic_memory::{
+    jaccard, normalize_text, token_set, KnowledgeDraft, KnowledgeKind, SemanticMemory,
+    VerificationStatus, UNSOURCED_MAX_CONFIDENCE, UNSOURCED_SOURCE,
+};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -91,6 +102,404 @@ impl Hypothesis {
     }
 }
 
+/// Outcome of one discovery cycle. `Unverified` means no sourced evidence
+/// was obtained at all (including every offline cycle); it is never a
+/// positive claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscoveryOutcome {
+    Supported,
+    PartiallySupported,
+    Refuted,
+    Inconclusive,
+    Unverified,
+}
+
+impl DiscoveryOutcome {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Supported => "supported",
+            Self::PartiallySupported => "partially_supported",
+            Self::Refuted => "refuted",
+            Self::Inconclusive => "inconclusive",
+            Self::Unverified => "unverified",
+        }
+    }
+
+    pub fn to_verification_status(self) -> VerificationStatus {
+        match self {
+            Self::Supported => VerificationStatus::Supported,
+            Self::PartiallySupported => VerificationStatus::PartiallySupported,
+            Self::Refuted => VerificationStatus::Refuted,
+            Self::Inconclusive => VerificationStatus::Inconclusive,
+            Self::Unverified => VerificationStatus::Unverified,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct EvidenceScore {
+    /// Lexical relevance of the evidence text to the question, in [0, 1].
+    pub relevance: f64,
+    /// True when the evidence names a concrete source (URL or named source).
+    pub sourced: bool,
+    /// Distinct-source key (domain when a URL is present, else source name).
+    pub source_key: String,
+}
+
+/// Extracts the registrable domain-ish host from a URL-ish locator string.
+pub fn domain_of(locator: &str) -> String {
+    let trimmed = locator.trim().to_lowercase();
+    let after_scheme = trimmed.split("://").nth(1).unwrap_or(trimmed.as_str());
+    let host = after_scheme.split('/').next().unwrap_or("");
+    let host = host.split(':').next().unwrap_or(host);
+    host.strip_prefix("www.").unwrap_or(host).to_string()
+}
+
+fn source_key(evidence: &Evidence) -> String {
+    let locator = evidence.locator.trim();
+    if locator.contains("://") {
+        domain_of(locator)
+    } else if !evidence.source.trim().is_empty() {
+        normalize_text(&evidence.source)
+    } else {
+        String::new()
+    }
+}
+
+/// Scores one evidence item against the question. Relevance is lexical
+/// token overlap (Jaccard); this is a transparent heuristic, not a semantic
+/// embedding, and its limits are part of the rationale recorded downstream.
+pub fn assess_evidence(evidence: &Evidence, question: &str) -> EvidenceScore {
+    let question_tokens = token_set(question);
+    let evidence_tokens = token_set(&format!(
+        "{} {} {}",
+        evidence.source, evidence.locator, evidence.excerpt_or_note
+    ));
+    let sourced = !evidence.source.trim().is_empty() && evidence.source.trim() != UNSOURCED_SOURCE
+        || evidence.locator.trim().contains("://");
+    EvidenceScore {
+        relevance: jaccard(&question_tokens, &evidence_tokens),
+        sourced,
+        source_key: source_key(evidence),
+    }
+}
+
+fn distinct_sourced_keys(items: &[Evidence], question: &str) -> HashSet<String> {
+    items
+        .iter()
+        .map(|e| assess_evidence(e, question))
+        .filter(|score| score.sourced && !score.source_key.is_empty())
+        .map(|score| score.source_key)
+        .collect()
+}
+
+/// Conservative outcome rules. A model answer alone is never independent
+/// proof: when evidence did not come from the provider's web-search tool
+/// (`evidence_from_search == false`), the outcome is capped at
+/// `PartiallySupported`. Absence of counter-evidence is never proof either;
+/// supported requires at least two distinct sourced supporters.
+pub fn assess_outcome(
+    support: &[Evidence],
+    counter: &[Evidence],
+    question: &str,
+    evidence_from_search: bool,
+) -> (DiscoveryOutcome, Vec<String>, f64) {
+    let support_keys = distinct_sourced_keys(support, question);
+    let counter_keys = distinct_sourced_keys(counter, question);
+    let mut rationale: Vec<String> = vec![format!(
+        "أدلة مؤيدة موثقة من {} مصدر متميز، وأدلة معارضة موثقة من {} مصدر متميز.",
+        support_keys.len(),
+        counter_keys.len()
+    )];
+
+    if support_keys.is_empty() && counter_keys.is_empty() {
+        rationale
+            .push("لا يوجد دليل موثق بمصدر؛ لا يمكن اعتبار النتيجة مثبتة أو مرفوضة.".to_string());
+        return (DiscoveryOutcome::Unverified, rationale, 0.1);
+    }
+    if support_keys.is_empty() && counter_keys.len() >= 2 {
+        rationale.push("دليلان معارضان مستقلان على الأقل ولا دليل مؤيدًا موثقًا.".to_string());
+        return (DiscoveryOutcome::Refuted, rationale, 0.75);
+    }
+    if support_keys.len() >= 2 && counter_keys.is_empty() {
+        if evidence_from_search {
+            rationale.push(
+                "دليلان مؤيدان موثقان من مصدرين متميزين وببحث فعلي من المزود، دون دليل معارض موثق."
+                    .to_string(),
+            );
+            return (DiscoveryOutcome::Supported, rationale, 0.8);
+        }
+        rationale.push(
+            "توجد أدلة موثقة الشكل، لكنها ليست من بحث ويب فعلي للمزود؛ تُسقف النتيجة جزئيًا عمدًا."
+                .to_string(),
+        );
+        return (DiscoveryOutcome::PartiallySupported, rationale, 0.55);
+    }
+    if !support_keys.is_empty() && !counter_keys.is_empty() {
+        rationale.push("يوجد دليل موثق في الاتجاهين؛ الصورة جزئية والتعارض مسجل.".to_string());
+        return (DiscoveryOutcome::PartiallySupported, rationale, 0.55);
+    }
+    rationale.push("يوجد دليل موثق في اتجاه واحد فقط وبمصدر واحد؛ لا يكفي للحسم.".to_string());
+    (DiscoveryOutcome::Inconclusive, rationale, 0.3)
+}
+
+/// Extracts the first JSON object embedded in model text output.
+pub fn extract_json_object(text: &str) -> Option<Value> {
+    let start = text.find('{')?;
+    let end = text.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    serde_json::from_str(&text[start..=end]).ok()
+}
+
+/// Chooses the next research question without repeating the previous one
+/// without cause. Falls back to deriving a falsification question from the
+/// latest record, or to the active goal when memory is empty.
+pub fn choose_question(memory: &SemanticMemory, exclude_last: &str, goal: &str) -> String {
+    let excluded = normalize_text(exclude_last);
+    for question in memory.open_questions() {
+        if normalize_text(&question) != excluded {
+            return question;
+        }
+    }
+    if let Some(latest) = memory.all().last() {
+        let claim: String = latest.claim.chars().take(120).collect();
+        return format!("ما الدليل الذي قد يؤيد أو يفند الادعاء التالي، ولماذا؟: {claim}");
+    }
+    format!("ما الدليل القابل للتحقق بشأن الهدف الحالي: {goal}")
+}
+
+#[derive(Debug, Clone)]
+pub struct DiscoveryReport {
+    pub question: String,
+    pub hypothesis_claim: String,
+    pub outcome: DiscoveryOutcome,
+    pub rationale: Vec<String>,
+    pub support_count: usize,
+    pub counter_count: usize,
+    pub confidence: f64,
+    pub new_questions: Vec<String>,
+    pub alternative_explanations: Vec<String>,
+    pub used_cloud: bool,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+}
+
+fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
+    let Some(array) = items.as_array() else {
+        return Vec::new();
+    };
+    array
+        .iter()
+        .filter_map(|item| {
+            let source = item["source"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            let url = item["url"].as_str().unwrap_or_default().trim().to_string();
+            let note = item["note"].as_str().unwrap_or_default().trim().to_string();
+            if source.is_empty() && url.is_empty() && note.is_empty() {
+                return None;
+            }
+            Some(Evidence {
+                source,
+                locator: url,
+                excerpt_or_note: note,
+                supports_claim: supports,
+                independently_verified: false,
+            })
+        })
+        .collect()
+}
+
+fn parse_string_list(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::trim).filter(|s| !s.is_empty()))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// One full discovery cycle: choose -> hypothesize -> gather (cloud if a
+/// gateway is configured, otherwise explicit offline analysis) -> assess ->
+/// attempt falsification -> persist question and hypothesis into semantic
+/// memory. Offline cycles never invent sources or results.
+pub fn explore(
+    memory: &mut SemanticMemory,
+    brain: Option<&Brain>,
+    goal: &str,
+    last_question: &str,
+    skills_text: &str,
+    searches_cap: u32,
+    now: u64,
+) -> Result<DiscoveryReport, String> {
+    let question = choose_question(memory, last_question, goal);
+    let hypothesis_claim = format!("توجد أدلة مستقلة كافية لحسم السؤال التالي: {question}");
+    let searches_cap = searches_cap.clamp(1, 10);
+
+    let mut used_input_tokens: Option<u64> = None;
+    let mut used_output_tokens: Option<u64> = None;
+    let (support, counter, alternatives, parsed_questions, used_cloud, search_backed) = match brain
+    {
+        Some(brain) => {
+            let prompt = format!(
+                    "أنت محرك الاستكشاف في MD1RoBoTs. الهدف العام: {goal}\n\n\
+                     المهارات الإجرائية:\n{skills_text}\n\n\
+                     السؤال البحثي: {question}\n\
+                     الفرضية القابلة للاختبار: {hypothesis_claim}\n\
+                     معيار التفنيد: دليلان مستقلان موثقان يناقضان الفرضية، أو غياب مصادر أولية، يجعلان النتيجة غير محسومة.\n\n\
+                     أجب بنص JSON فقط دون أي نص خارجه، بالمخطط التالي:\n\
+                     {{\"answer_summary\":\"...\",\"supporting_evidence\":[{{\"source\":\"...\",\"url\":\"https://...\",\"note\":\"...\"}}],\"counter_evidence\":[{{\"source\":\"...\",\"url\":\"https://...\",\"note\":\"...\"}}],\"alternative_explanations\":[\"...\"],\"open_questions\":[\"...\"]}}\n\
+                     قواعد صارمة: لا تختلق روابط أو مصادر؛ اترك url فارغًا إن لم يوجد مصدر فعلي؛ افصل اقتباس المصدر عن تفسيرك؛ ابحث فعليًا عن أدلة مضادة وتفسيرات بديلة؛ لا تدّع الوعي أو المشاعر؛ أخرج ما لا تعرفه صراحة.\n\
+                     لا تستخدم أكثر من {searches_cap} عمليات بحث ويب في هذه الدورة."
+                );
+            let result = brain.research(&prompt)?;
+            used_input_tokens = result.input_tokens;
+            used_output_tokens = result.output_tokens;
+            match extract_json_object(&result.answer) {
+                Some(parsed) => {
+                    let support = parse_evidence_list(&parsed["supporting_evidence"], true);
+                    let counter = parse_evidence_list(&parsed["counter_evidence"], false);
+                    let alternatives = parse_string_list(&parsed["alternative_explanations"]);
+                    let questions = parse_string_list(&parsed["open_questions"]);
+                    // Web search was available to the provider only when
+                    // the Anthropic gateway answered (tool-backed). The
+                    // caller decides this by provider; Brain exposes it
+                    // via the provider label.
+                    let search_backed = result.provider == "anthropic";
+                    (
+                        support,
+                        counter,
+                        alternatives,
+                        questions,
+                        true,
+                        search_backed,
+                    )
+                }
+                None => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), true, false),
+            }
+        }
+        None => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, false),
+    };
+
+    let (outcome, mut rationale, confidence) =
+        assess_outcome(&support, &counter, &question, search_backed);
+
+    // Falsification attempt (explicit, never treated as proof by absence).
+    if !used_cloud {
+        rationale.push(
+            "محاولة التفنيد: لم تُنفذ أي محاولة خارجية لغياب مزود؛ الفرضية باقية غير مفحوصة خارجيًا."
+                .to_string(),
+        );
+    } else if counter.is_empty() {
+        rationale.push(
+            "محاولة التفنيد: لم يُرجع المزود دليلًا مضادًا موثقًا؛ غياب الدليل المضاد لا يثبت الفرضية."
+                .to_string(),
+        );
+    }
+    for alternative in &alternatives {
+        rationale.push(format!("تفسير بديل مطروح للفحص: {alternative}"));
+    }
+
+    let new_questions: Vec<String> = if parsed_questions.is_empty() {
+        vec![question.clone()]
+    } else {
+        parsed_questions.into_iter().take(10).collect()
+    };
+
+    // Persist the question (resolved only on a decisive outcome).
+    let question_status = match outcome {
+        DiscoveryOutcome::Supported | DiscoveryOutcome::Refuted => VerificationStatus::Supported,
+        DiscoveryOutcome::PartiallySupported => VerificationStatus::PartiallySupported,
+        DiscoveryOutcome::Inconclusive => VerificationStatus::Inconclusive,
+        DiscoveryOutcome::Unverified => VerificationStatus::Unverified,
+    };
+    let mut question_draft = KnowledgeDraft::new(KnowledgeKind::Question, question.clone());
+    question_draft.verification_status = question_status;
+    question_draft.confidence = confidence;
+    question_draft.open_questions = new_questions.clone();
+    let question_id = memory.upsert(question_draft, now)?;
+
+    // Persist the hypothesis with separated supporting/counter evidence.
+    let mut evidence_strings: Vec<String> = support
+        .iter()
+        .map(|e| {
+            format!(
+                "[مؤيد] {} — {} — {}",
+                e.source, e.locator, e.excerpt_or_note
+            )
+        })
+        .collect();
+    evidence_strings.extend(counter.iter().map(|e| {
+        format!(
+            "[معارض] {} — {} — {}",
+            e.source, e.locator, e.excerpt_or_note
+        )
+    }));
+    let mut hypothesis_draft = if used_cloud {
+        let first_url = support
+            .first()
+            .map(|e| e.locator.clone())
+            .unwrap_or_default();
+        KnowledgeDraft::sourced(
+            KnowledgeKind::Hypothesis,
+            hypothesis_claim.clone(),
+            "model-gateway",
+            first_url,
+        )
+    } else {
+        KnowledgeDraft::new(KnowledgeKind::Hypothesis, hypothesis_claim.clone())
+    };
+    hypothesis_draft.evidence = evidence_strings;
+    hypothesis_draft.confidence = confidence;
+    hypothesis_draft.verification_status = outcome.to_verification_status();
+    hypothesis_draft.related_ids = vec![question_id.clone()];
+    hypothesis_draft.open_questions = new_questions.clone();
+    let hypothesis_id = memory.upsert(hypothesis_draft, now)?;
+
+    // Link the first counter-evidence claim as an explicit contradiction.
+    if let Some(first_counter) = counter.first() {
+        if !first_counter.excerpt_or_note.is_empty() {
+            let mut counter_draft = KnowledgeDraft::sourced(
+                KnowledgeKind::Discovery,
+                format!("دليل مضاد محتمل للفرضية: {}", first_counter.excerpt_or_note),
+                first_counter.source.clone(),
+                first_counter.locator.clone(),
+            );
+            counter_draft.evidence = vec![format!(
+                "{} — {}",
+                first_counter.source, first_counter.locator
+            )];
+            counter_draft.verification_status = VerificationStatus::Unverified;
+            if let Ok(counter_id) = memory.upsert(counter_draft, now) {
+                let _ = memory.link_contradiction(&hypothesis_id, &counter_id, now);
+            }
+        }
+    }
+
+    Ok(DiscoveryReport {
+        question,
+        hypothesis_claim,
+        outcome,
+        rationale,
+        support_count: support.len(),
+        counter_count: counter.len(),
+        confidence,
+        new_questions,
+        alternative_explanations: alternatives,
+        used_cloud,
+        input_tokens: used_input_tokens,
+        output_tokens: used_output_tokens,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,5 +536,126 @@ mod tests {
         h.counter_evidence.push(evidence("source-b", false));
         h.assess();
         assert_eq!(h.verdict, Verdict::Partially);
+    }
+
+    fn sourced_evidence(source: &str, url: &str, supports: bool) -> Evidence {
+        Evidence {
+            source: source.into(),
+            locator: url.into(),
+            excerpt_or_note: "evidence note".into(),
+            supports_claim: supports,
+            independently_verified: false,
+        }
+    }
+
+    #[test]
+    fn no_sourced_evidence_is_unverified_not_supported() {
+        let (outcome, rationale, confidence) = assess_outcome(&[], &[], "سؤال؟", true);
+        assert_eq!(outcome, DiscoveryOutcome::Unverified);
+        assert!(confidence <= UNSOURCED_MAX_CONFIDENCE);
+        assert!(!rationale.is_empty());
+    }
+
+    #[test]
+    fn model_only_evidence_is_capped_at_partial() {
+        let support = vec![
+            sourced_evidence("وكالة أ", "https://a.example.org/x", true),
+            sourced_evidence("صحيفة ب", "https://b.example.org/y", true),
+        ];
+        let (outcome, _, _) = assess_outcome(&support, &[], "سؤال؟", false);
+        assert_eq!(outcome, DiscoveryOutcome::PartiallySupported);
+    }
+
+    #[test]
+    fn search_backed_two_distinct_sources_can_support() {
+        let support = vec![
+            sourced_evidence("وكالة أ", "https://a.example.org/x", true),
+            sourced_evidence("صحيفة ب", "https://b.example.org/y", true),
+        ];
+        let (outcome, _, _) = assess_outcome(&support, &[], "سؤال؟", true);
+        assert_eq!(outcome, DiscoveryOutcome::Supported);
+    }
+
+    #[test]
+    fn duplicate_source_does_not_count_twice() {
+        let support = vec![
+            sourced_evidence("وكالة أ", "https://a.example.org/x", true),
+            sourced_evidence("وكالة أ", "https://a.example.org/z", true),
+        ];
+        let (outcome, _, _) = assess_outcome(&support, &[], "سؤال؟", true);
+        assert_ne!(outcome, DiscoveryOutcome::Supported);
+    }
+
+    #[test]
+    fn two_independent_counters_refute() {
+        let counter = vec![
+            sourced_evidence("مختبر أ", "https://lab-a.example.org/r", false),
+            sourced_evidence("مختبر ب", "https://lab-b.example.org/r", false),
+        ];
+        let (outcome, _, _) = assess_outcome(&[], &counter, "سؤال؟", true);
+        assert_eq!(outcome, DiscoveryOutcome::Refuted);
+    }
+
+    #[test]
+    fn extract_json_object_finds_embedded_object() {
+        let text = "نتيجة:\n{\"answer_summary\":\"x\"}\nنهاية";
+        let parsed = extract_json_object(text).expect("json object expected");
+        assert_eq!(parsed["answer_summary"], "x");
+        assert!(extract_json_object("لا يوجد JSON هنا").is_none());
+    }
+
+    fn temp_memory(tag: &str) -> (std::path::PathBuf, SemanticMemory) {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "md1-discovery-test-{}-{tag}-{nanos}.jsonl",
+            std::process::id()
+        ));
+        let memory = SemanticMemory::load(&path).unwrap();
+        (path, memory)
+    }
+
+    #[test]
+    fn choose_question_skips_the_previous_question() {
+        let (path, mut memory) = temp_memory("choose");
+        memory
+            .upsert(
+                KnowledgeDraft::new(KnowledgeKind::Question, "السؤال الأول المفتوح؟"),
+                100,
+            )
+            .unwrap();
+        memory
+            .upsert(
+                KnowledgeDraft::new(KnowledgeKind::Question, "السؤال الثاني المفتوح؟"),
+                110,
+            )
+            .unwrap();
+        let chosen = choose_question(&memory, "السؤال الأول المفتوح؟", "هدف");
+        assert_eq!(chosen, "السؤال الثاني المفتوح؟");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn offline_explore_never_fabricates_evidence() {
+        let (path, mut memory) = temp_memory("offline");
+        let report = explore(&mut memory, None, "هدف تجريبي", "", "skills", 3, 500).unwrap();
+        assert!(!report.used_cloud);
+        assert_eq!(report.outcome, DiscoveryOutcome::Unverified);
+        assert_eq!(report.support_count, 0);
+        assert_eq!(report.counter_count, 0);
+        let hypothesis = memory
+            .all()
+            .iter()
+            .find(|r| r.kind == KnowledgeKind::Hypothesis)
+            .expect("offline cycle must still record the hypothesis");
+        assert!(hypothesis.evidence.is_empty());
+        assert_ne!(
+            hypothesis.verification_status,
+            VerificationStatus::Supported
+        );
+        assert_eq!(hypothesis.source, UNSOURCED_SOURCE);
+        let _ = std::fs::remove_file(&path);
     }
 }
