@@ -299,7 +299,8 @@ impl ModelGateway {
                 match self.request_opencode_cli(prompt, search_limit) {
                     Ok(response) => Ok(response),
                     Err(cli_error) if !self.config.openrouter_api_key.is_empty() => {
-                        eprintln!("opencode-cli unavailable; trying only zero-priced OpenRouter :free models");
+                        eprintln!("opencode-cli unavailable: {}", cli_error.message);
+                        eprintln!("trying only zero-priced OpenRouter :free models as an unverified text fallback");
                         self.request_openrouter_free(prompt)
                             .map_err(|fallback| RequestError {
                                 message: format!(
