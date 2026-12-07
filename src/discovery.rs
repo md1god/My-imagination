@@ -696,8 +696,6 @@ mod tests {
         }];
         assert_eq!(canonical_https_url(url).as_deref(), Some(url));
         assert!(normalize_for_quote_match(quote).chars().count() >= 24);
-        assert!(normalize_for_quote_match(quote)
-            .contains(&normalize_for_quote_match(quote)));
         let evidence = Evidence {
             source: "عنوان غير موثوق".into(),
             locator: url.into(),
