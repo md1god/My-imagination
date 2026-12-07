@@ -454,12 +454,26 @@ impl ModelGateway {
             })?;
 
         if !output.status.success() {
-            let error = String::from_utf8_lossy(&output.stderr)
-                .chars()
-                .take(700)
-                .collect::<String>();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let detail = if !stderr.trim().is_empty() {
+                stderr.trim()
+            } else if !stdout.trim().is_empty() {
+                stdout.trim()
+            } else {
+                "لم يُرجع OpenCode CLI أي تفاصيل على stdout أو stderr"
+            };
+            let detail = if self.config.opencode_api_key.is_empty() {
+                detail.to_string()
+            } else {
+                detail.replace(&self.config.opencode_api_key, "[REDACTED]")
+            };
             return Err(RequestError {
-                message: format!("OpenCode CLI انتهى بخطأ: {error}"),
+                message: format!(
+                    "OpenCode CLI انتهى برمز {:?}: {}",
+                    output.status.code(),
+                    detail.chars().take(1_200).collect::<String>()
+                ),
                 retryable: true,
             });
         }
