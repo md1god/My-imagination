@@ -6,3 +6,4 @@ identity.json
 research/
 organism/state.json.tmp
 organism/state.json.bak
+organism/knowledge.jsonl.bak

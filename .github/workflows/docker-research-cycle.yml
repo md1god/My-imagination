@@ -5,7 +5,8 @@ name: Docker Research Cycle
 # otherwise an explicit offline local-check cycle), then persist only the
 # organism state/episode log through a separate least-privilege job.
 # GitHub-hosted runners are not a 24/7 daemon: each run resumes from the
-# last committed organism/state.json + organism/episodes.jsonl.
+# last committed organism/state.json + organism/episodes.jsonl +
+# organism/knowledge.jsonl (semantic memory).
 
 on:
   workflow_dispatch:
@@ -62,6 +63,9 @@ jobs:
           MD1_MODEL: ${{ vars.MODEL_NAME }}
           CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
           MD1_BASE_URL: ${{ vars.MODEL_BASE_URL }}
+          MD1_MAX_CALLS_PER_CYCLE: ${{ vars.MODEL_MAX_CALLS_PER_CYCLE }}
+          MD1_MAX_SEARCHES_PER_CYCLE: ${{ vars.MODEL_MAX_SEARCHES_PER_CYCLE }}
+          MD1_DAILY_TOKEN_BUDGET: ${{ vars.MODEL_DAILY_TOKEN_BUDGET }}
         shell: bash
         run: |
           network_args=()
@@ -82,10 +86,13 @@ jobs:
             --env MD1_MODEL \
             --env CLAUDE_MODEL \
             --env MD1_BASE_URL \
+            --env MD1_MAX_CALLS_PER_CYCLE \
+            --env MD1_MAX_SEARCHES_PER_CYCLE \
+            --env MD1_DAILY_TOKEN_BUDGET \
             md1-imagination:ci organism run 1
           echo "--- organism directory after container run ---"
           ls -la organism
-          test -f organism/state.json && test -f organism/episodes.jsonl \
+          test -f organism/state.json && test -f organism/episodes.jsonl && test -f organism/knowledge.jsonl \
             || { echo "::error::organism state files missing after container run"; exit 1; }
 
       - name: Upload state for the isolated persistence job
@@ -96,6 +103,7 @@ jobs:
           path: |
             organism/state.json
             organism/episodes.jsonl
+            organism/knowledge.jsonl
           if-no-files-found: error
           retention-days: 7
 
@@ -133,6 +141,7 @@ jobs:
           limits = {
               "organism/state.json": 1_000_000,
               "organism/episodes.jsonl": 10_000_000,
+              "organism/knowledge.jsonl": 10_000_000,
           }
           patterns = [re.compile(r"sk-(ant|proj)-[A-Za-z0-9_-]{8,}")]
           for path, limit in limits.items():
@@ -170,13 +179,35 @@ jobs:
                   if missing:
                       fail(f"episodes.jsonl line {lineno} missing keys: {sorted(missing)}")
 
+          knowledge_required = {"id", "kind", "claim", "confidence",
+                                  "verification_status", "created_at", "updated_at"}
+          knowledge_count = 0
+          with open("organism/knowledge.jsonl", encoding="utf-8") as handle:
+              for lineno, line in enumerate(handle, start=1):
+                  if not line.strip():
+                      continue
+                  knowledge_count += 1
+                  try:
+                      record = json.loads(line)
+                  except Exception as exc:
+                      fail(f"knowledge.jsonl line {lineno} is not valid JSON: {exc}")
+                  missing = knowledge_required - set(record.keys())
+                  if missing:
+                      fail(f"knowledge.jsonl line {lineno} missing keys: {sorted(missing)}")
+                  for arr in ("evidence", "related_ids", "contradicts", "open_questions"):
+                      if arr in record and not isinstance(record[arr], list):
+                          fail(f"knowledge.jsonl line {lineno}: {arr} must be a list")
+                  confidence = record.get("confidence")
+                  if not isinstance(confidence, (int, float)) or isinstance(confidence, bool) or not (0 <= confidence <= 1):
+                      fail(f"knowledge.jsonl line {lineno}: confidence must be a number in [0,1]")
+
           for path in limits:
               text = open(path, encoding="utf-8").read()
               for pattern in patterns:
                   if pattern.search(text):
                       fail(f"{path} appears to contain an API key; refusing to persist")
 
-          print(f"validation ok: state cycles={state['cycles']}, episodes={count}")
+          print(f"validation ok: state cycles={state['cycles']}, episodes={count}, knowledge={knowledge_count}")
           PY
 
       - name: Persist only organism state and episode memory
@@ -184,7 +215,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add organism/state.json organism/episodes.jsonl
+          git add organism/state.json organism/episodes.jsonl organism/knowledge.jsonl
           if git diff --cached --quiet; then
             echo "No organism state changes to persist."
             exit 0

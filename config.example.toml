@@ -20,6 +20,9 @@ agents_per_council = 3
 # MD1_MAX_TOKENS    per-cycle output cap, clamped 128..8192 (default 1024)
 # MD1_TIMEOUT_SECS  per-request timeout, clamped 5..300 (default 60)
 # MD1_MAX_RETRIES   extra attempts on transient errors, clamped 0..3 (default 1)
+# MD1_MAX_CALLS_PER_CYCLE cloud calls per cycle, clamped 1..5 (default 1)
+# MD1_MAX_SEARCHES_PER_CYCLE web searches requested per cycle, 0..10 (default 3)
+# MD1_DAILY_TOKEN_BUDGET daily token budget; 0 disables cloud calls (default 100000)
 #
 # With no key at all, `organism cycle/run` performs an explicit offline
 # local-check cycle and makes no cloud call.
