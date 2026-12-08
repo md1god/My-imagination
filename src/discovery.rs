@@ -301,7 +301,10 @@ fn verifier_model_overrides() -> Vec<String> {
         .unwrap_or_default();
     let mut unique = Vec::new();
     for model in configured {
-        if !unique.iter().any(|seen: &String| seen.eq_ignore_ascii_case(&model)) {
+        if !unique
+            .iter()
+            .any(|seen: &String| seen.eq_ignore_ascii_case(&model))
+        {
             unique.push(model);
         }
         if unique.len() == 2 {
