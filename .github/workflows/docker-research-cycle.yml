@@ -29,10 +29,10 @@ jobs:
           MD1_DAILY_TOKEN_BUDGET: "0"
         run: |
           mkdir -p organism
-          docker run --rm --network none \
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
             --mount "type=bind,source=$GITHUB_WORKSPACE/organism,target=/app/organism" \
             --env MD1_PROVIDER --env MD1_DAILY_TOKEN_BUDGET \
             md1-imagination:smoke organism run 1
-          docker run --rm --network none \
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
             --mount "type=bind,source=$GITHUB_WORKSPACE/organism,target=/app/organism" \
             md1-imagination:smoke organism status
