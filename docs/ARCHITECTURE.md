@@ -196,3 +196,8 @@ The companion `MD-automation` research workflow previously rejected a valid repe
 ## Source-bound semantic judgments — 2026-12-08
 
 Semantic judgments now retain their source URL. Aggregation computes the intersection of source URLs entailed by each model and grants the internal `supported` label only when at least two distinct models entail the same two or more verified sources from at least two independent publishers. Disagreement remains visible; the gate still cannot upgrade the discovery outcome. The implementation deliberately remains limited: each verifier currently receives a bounded quotation and locator, not the full normalized source page and surrounding context. Full-context, paragraph-aware claim verification and live two-model evidence remain future validation work.
+
+
+## Latest operational verification — 2026-12-08
+
+Rust CI #191 passed both formatting and locked tests (108 passed, 0 failed). The companion workflow run #38 completed its build, offline organism cycle, persistent-state validation, and persistence step successfully (cycles=8, 16 episodes, 19 knowledge records, 6 workspace decisions). OpenRouter returned HTTP 429 with its daily free-model quota exhausted, so the cycle remained explicitly offline and generated no external evidence. The temporary push trigger used for the smoke test has been removed; only the scheduled and manual-dispatch triggers remain. The exact duplicate-offline fallback path still needs a dedicated regression test: run #36 logged a duplicate event but its validator failed on a Python indentation error before that branch could be verified after correction. No live 99-worker batch, dual-model source verification, weight update, or consciousness claim is established by these runs.
