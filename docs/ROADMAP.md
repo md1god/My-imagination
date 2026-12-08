@@ -100,6 +100,15 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 A checkbox is complete only when implementation, tests and documentation exist.
 
+## Learned calibration checkpoint — 2026-12-09
+
+- [x] Fit a two-parameter logistic recalibration on the earlier half of the prediction ledger and score the later half (Brier/skill before vs after).
+- [x] Refuse below declared sample floors (8 train, 4 test) instead of reporting noise as a result.
+- [x] Persist `organism/calibration_checkpoint.json` with `adopted=false`, `requires_human_approval=true` and a non-cryptographic FNV-1a content hash; nothing reads it back into the forecast path.
+- [x] Regression tests: overconfident forecaster improves out of sample; floors enforced; deterministic weights/hash and tamper sensitivity; constant 0.5 forecasts stay finite.
+- [x] Local verification on Windows (GNU toolchain): `cargo fmt --all --check` clean, 147 tests passed, 0 failed.
+- [ ] Human approval before any adoption, and an out-of-sample evaluation on genuinely independent data before trusting the calibration.
+
 ## Preregistered indicator table in `organism bench` — 2026-12-09
 
 - [x] Declare each indicator before attaching its observed value: theory tag, expectation, observed value and an explicit `pass`/`fail`/`undefined` verdict in `organism/functional_benchmark.json`.
@@ -215,7 +224,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [ ] Run and validate the next scheduled 20-worker batch after the OpenRouter free-tier reset (published reset in the observed response: 2026-12-09 00:00 UTC; workflow schedule: 03:17 UTC).
 - [ ] Demonstrate live two-model agreement on the same two independently published, quote-verified sources.
 - [x] Extend semantic verification from isolated quotations to bounded source-page context (see the ±240-char validated context entry above; paragraph locators beyond quote offset remain future work).
-- [ ] Implement a separately evaluated, free training pipeline for model-weight updates; current continuous learning is state/memory/experiment based, not weight training.
+- [ ] Implement a separately evaluated, free training pipeline for model-weight updates; current continuous learning is state/memory/experiment based, not weight training. (First genuinely fitted component added 2026-12-09: `organism learn` fits a two-parameter logistic calibration on the prediction ledger with a temporal held-out Brier comparison and an approval-gated checkpoint. That is numeric learning evaluated out of sample, but not an LLM weight update.)
 
 
 ## Worker validation hardening — 2026-12-08

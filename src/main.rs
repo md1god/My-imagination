@@ -1,6 +1,7 @@
 mod agent_runtime;
 mod audit;
 mod brain;
+mod calibration;
 mod candidate_sandbox;
 mod council;
 mod discovery;
@@ -43,6 +44,7 @@ Commands:
   organism reflect       Review saved episodes and state
   organism report        Generate evidence-linked report from semantic memory
   organism corrections   Export contradiction-linked correction pairs with provenance
+  organism learn        Fit calibration weights on the prediction ledger (checkpoint only)
   organism health        Report load/health status of persisted components
   organism bench         Measure functional indicators (broadcast, ablation, recall, calibration)
   organism cycle         Run one web research cycle
@@ -130,6 +132,7 @@ fn main() {
             "reflect" => organism::reflect(),
             "report" => organism::report(),
             "corrections" => organism::corrections(),
+            "learn" => calibration::learn(),
             "health" => organism::health(),
             "bench" => functional_benchmark::run().map(|bench| {
                 println!(

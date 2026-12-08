@@ -79,6 +79,7 @@ cargo run -- topology
 cargo run -- organism status
 cargo run -- organism reflect
 cargo run -- organism corrections
+cargo run -- organism learn
 ```
 
 بعد إصلاح مسار `agents run`، يجب أن تنجح بوابة CI الحالية في مرحلتي `cargo fmt --all --check` و`cargo test --locked`. يشغّل الأمر استدعاءات مستقلة عبر طابور bounded؛ `n=99` يعني 99 مهمة فعلية عند توافر المزود، وليس 99 ذوات أو دليل وعي، ولا يحدّث أوزان نموذج.
@@ -178,6 +179,7 @@ cargo run --release -- evolve candidate-generate "تحسين اختبار محد
 - `organism/self_model.json` و`.bak`: مؤشرات الأداء التشغيلية مع الاسترداد.
 - `organism/experiments/`: تسجيلات الفرضيات وسجلات عينات baseline/candidate ونتائج Fisher exact.
 - `organism/research_report.json`: تقرير مشتق (يُعاد توليده بـ`organism report`) بعدّادات حسب النوع/حالة التحقق وفهرس للسجلات الموثقة المصدر؛ وجود المصدر بيانات provenance وليس إثبات صحة.
+- `organism/calibration_checkpoint.json`: أوزان معايرة احتمالات متعلَّمة (معلمتان: انحدار لوجستي) من سجل التنبؤات، مع تقييم held-out زمني قبل/بعد وBrier، وبصمة محتوى غير تشفيرية. لا تُطبَّق تلقائيًا أبدًا: `adopted=false` و`requires_human_approval=true` في كل تقرير.
 - `organism/corrections.json`: مجموعة تصحيحات مشتقة (تُعاد توليدها بـ`organism corrections`) من روابط التعارض الصريحة في الذاكرة الدلالية: لكل زوج السجل الأقدم والأحدث مع نص كل ادعاء ومصدره، وعلم `provenance_complete`، وعلم `equal_timestamp`. الأحدث ليس صحيحًا تلقائيًا، ولا يُعدَّل أو يُحذف أي سجل.
 
 راجع السجلات دوريًا. زيادة الثقة أو تكرار الإجماع لا يحولان الادعاء إلى حقيقة دون أدلة مناسبة.

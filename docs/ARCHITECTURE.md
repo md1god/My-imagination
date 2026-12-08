@@ -34,6 +34,7 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | global_workspace | Goal/question/claim/contradiction salience competition and logical council broadcast |
 | functional_benchmark | Offline aggregation of functional indicators (broadcast reach/latency, memory-input ablation effect, open-question recall, Brier calibration) into `organism/functional_benchmark.json`, plus a preregistered-style `indicators` table (theory, declared expectation, observed value, explicit pass/fail/undefined); indicators only, never consciousness evidence |
 | self_model | Measured tool success, unverified rate, tokens, error categories and backup recovery |
+| calibration | Learned logistic recalibration of the prediction ledger: fits two parameters on the earlier half, scores the later half (Brier before/after), writes an approval-gated checkpoint; never applies itself |
 | experiment | Preregistered free-model assignment, per-experiment cycle ledger and Fisher exact analysis |
 | seed / memory | Legacy Genesis Seed functionality retained for compatibility |
 
@@ -104,6 +105,10 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 - The workflow does not generate candidates, modify main, create branches/PRs, or approve a candidate. A human must inspect the diff, scorecards and rollback snapshot and make any adoption decision manually. The workflow has not yet been run against a real candidate SHA.
 - The CLI `agents run` path propagates provider initialization and execution errors through the command result; it does not use an unchecked `?` in `main`, so locked CI compilation covers this operational path.
 - Manual automation run `48027680155` executed and validated a batch of 20 ledger records (0 `ok`, 8 provider errors, 12 cancelled); the free provider's daily quota was exhausted. Its successful workflow conclusion means offline state/ledger validation and persistence succeeded, not that the agents produced model results.
+
+## Learned calibration checkpoint
+
+`organism learn` is the first component that actually fits numeric weights from data: a two-parameter logistic recalibration `p' = sigmoid(a * logit(p) + b)` over the append-ordered prediction ledger. It trains on the earlier half, scores the later half (Brier and skill before/after), refuses below declared floors (8 train, 4 test samples), and writes `organism/calibration_checkpoint.json` with `adopted=false` and `requires_human_approval=true`, plus a non-cryptographic FNV-1a integrity hash. Nothing reads the checkpoint back into the forecast path: adopting it is a human decision. Two parameters are not a language-model brain, and better calibration is not evidence of consciousness or understanding.
 
 ## Correction dataset
 
