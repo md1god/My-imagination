@@ -122,3 +122,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Replace the exhausted OpenCode free-tier configuration with OpenRouter `:free` models for research and two verifier roles; live price validation remains mandatory.
 - [ ] Demonstrate a new cycle with at least one exact, source-backed quotation accepted by the provenance filter and successfully persisted.
 - [ ] Demonstrate two distinct verifier models each returning `Entails` for eligible source quotations; configuration alone is not execution evidence.
+
+
+- [x] Fix explicit free-model selection so a catalogue-verified model is not rejected merely because it falls outside the four-model automatic fallback shortlist; retain the four-attempt cap for automatic mode and log catalogue errors.
+- [ ] Confirm the next automation cycle can call the pinned OpenRouter free research model and both distinct free verifier models without paid fallback.
