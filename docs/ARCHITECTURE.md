@@ -178,3 +178,6 @@ The OpenCode CLI error classifier now marks HTTP 429, `rate limit`, `free-models
 ## Resumable 99-worker LLM queue
 
 `agent_runtime` now reads the persistent `organism/agent_runs.jsonl` ledger and skips only `status=ok` records for the same goal. Each invocation processes the next pending batch, up to the requested count (maximum 99). A worker is checkpointed as `ok` only if its response parses as JSON with `claim`, array-valued `evidence_needed`, `risk`, and `next_action`; malformed responses and provider errors remain pending for a later batch. The automation runs at most 20 workers/day with concurrency 5, persists both the append-only ledger and summary, and uses the existing zero-price OpenRouter model gate. With a 50-request/day free-tier ceiling, this leaves headroom for the research cycle and two-model verification; a full 99-worker sweep takes at least five daily batches. The first live batch is still pending quota reset.
+
+
+The automation no longer starts a research cycle on workflow-file pushes. It runs only on the daily post-reset schedule or explicit `workflow_dispatch`, so repository maintenance commits do not consume free-model quota or create accidental offline cycles.
