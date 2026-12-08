@@ -196,7 +196,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Rust CI #191: formatting passed; locked test suite passed (108 passed, 0 failed).
 - [x] Companion workflow #38: Rust build, offline organism cycle, persistent-state validation, and persistence job completed successfully (cycles=8; episodes=16; knowledge=19; workspace decisions=6).
 - [x] Remove the temporary push-only smoke-test trigger; retain scheduled and manual-dispatch operation.
-- [ ] Add a dedicated regression test that exercises the exact duplicate-offline episode fallback. Run #38 passed the normal offline-discovery path; it did not hit the duplicate branch.
+- [x] Add a dedicated regression test that exercises the exact duplicate-offline episode fallback (`duplicate_offline_episode_append_is_suppressed` drives `append_episode_at` twice with different timestamps and asserts one ledger line, then a new cycle appends a second). Run #38 passed the normal offline-discovery path; the workflow-level branch still needs a live duplicate run to be observed end-to-end.
 - [ ] Run and validate the next scheduled 20-worker batch after the OpenRouter free-tier reset (published reset in the observed response: 2026-12-09 00:00 UTC; workflow schedule: 03:17 UTC).
 - [ ] Demonstrate live two-model agreement on the same two independently published, quote-verified sources.
 - [ ] Extend semantic verification from isolated quotations to bounded source-page context and paragraph locators.

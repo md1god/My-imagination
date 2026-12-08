@@ -246,7 +246,18 @@ fn contains_episode(path: &Path, key: &str) -> bool {
 /// is already recorded. This is episodic-log deduplication only; it is not a
 /// semantic/vector memory, which does not exist in this codebase yet.
 pub fn append_episode(episode: &Episode) -> Result<(), String> {
-    fs::create_dir_all(ROOT).map_err(|e| e.to_string())?;
+    append_episode_at(Path::new(EPISODES_PATH), episode)
+}
+
+/// Append-to-path variant used by `append_episode`; separated so tests can
+/// exercise the exact duplicate-suppression branch (the duplicate-offline
+/// fallback) against a temporary ledger instead of the real one.
+fn append_episode_at(path: &Path, episode: &Episode) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+    }
     let key = episode_key(
         episode.cycle,
         &episode.kind,
@@ -254,7 +265,7 @@ pub fn append_episode(episode: &Episode) -> Result<(), String> {
         &episode.observation,
         &episode.queries,
     );
-    if contains_episode(Path::new(EPISODES_PATH), &key) {
+    if contains_episode(path, &key) {
         println!(
             "تخطي حلقة مكررة (نفس المحتوى مسجل مسبقًا): kind={}",
             episode.kind
@@ -264,7 +275,7 @@ pub fn append_episode(episode: &Episode) -> Result<(), String> {
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(EPISODES_PATH)
+        .open(path)
         .map_err(|e| e.to_string())?;
     serde_json::to_writer(&mut file, episode).map_err(|e| e.to_string())?;
     writeln!(file).map_err(|e| e.to_string())
@@ -781,6 +792,44 @@ mod tests {
 
         // Missing file is simply "not contained", never an error.
         assert!(!contains_episode(&dir.join("missing.jsonl"), &same_key));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn duplicate_offline_episode_append_is_suppressed() {
+        // Regression for the duplicate-offline fallback: re-running the same
+        // offline cycle must not append a second identical episode, even
+        // when wall-clock timestamps differ. A new cycle number is a new
+        // episode.
+        let dir = temp_dir("dup-append");
+        let path = dir.join("episodes.jsonl");
+        let first = Episode {
+            timestamp_unix: 100,
+            cycle: 3,
+            kind: "offline-discovery".into(),
+            goal: "goal".into(),
+            observation: "offline cycle completed".into(),
+            reflection: "first".into(),
+            queries: Vec::new(),
+            provenance_note: "offline".into(),
+        };
+        append_episode_at(&path, &first).unwrap();
+
+        let mut repeat = first.clone();
+        repeat.timestamp_unix = 200;
+        repeat.reflection = "retry with a later timestamp".into();
+        append_episode_at(&path, &repeat).unwrap();
+
+        let raw = fs::read_to_string(&path).unwrap();
+        assert_eq!(raw.lines().count(), 1);
+
+        let mut next_cycle = first;
+        next_cycle.cycle = 4;
+        next_cycle.timestamp_unix = 300;
+        append_episode_at(&path, &next_cycle).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        assert_eq!(raw.lines().count(), 2);
 
         let _ = fs::remove_dir_all(&dir);
     }
