@@ -230,6 +230,15 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [ ] Wait for OpenRouter free quota availability before expecting LLM worker successes; run #39 received HTTP 429 and completed only an evidence-free offline cycle.
 
 
+## Provenance-aware semantic-memory recall — 2026-12-08
+
+- [x] Extend lexical retrieval's secondary search fields to include source/publisher labels and source URLs, allowing queries about a publisher or URL to retrieve the associated knowledge record.
+- [x] Add a regression test for recall by `earthobservatory.nasa` source provenance.
+- [x] Document that this is lexical source-aware recall, not semantic entailment, embeddings, or proof of memory understanding.
+- [ ] Add temporal/provenance quality weighting only after an explicit scoring contract and ranking tests; do not treat a URL token match as evidence that its source is reliable.
+- [ ] Evaluate multilingual and adversarial retrieval on a held-out dataset before describing retrieval quality as validated.
+
+
 ## Source-independence hardening — 2026-12-08
 
 - [x] Derive publisher identity from canonical verified URL hosts; ignore model/search-supplied publisher labels.

@@ -26,7 +26,7 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | organism | State, goals, bounded cycles, reflection and token accounting |
 | gateway | Free-first OpenCode CLI gateway with OpenRouter :free model selection |
 | brain | Compatibility layer over the gateway; explicit offline mode |
-| semantic_memory | Append-only JSONL knowledge, provenance, lexical retrieval, contradiction links and recovery |
+| semantic_memory | Append-only JSONL knowledge, provenance-aware lexical retrieval (claims, evidence, publisher/source URL), contradiction links and recovery |
 | evolution | Quality scorecards; no source-code promotion |
 | candidate_sandbox | Untrusted proposal generation outside checkout, disposable candidate snapshot, offline format/test gates, automatic restore on failure; never promotes to main |
 | semantic_verifier | Multi-model entailment/contradiction ledger, publisher independence and conservative status |
@@ -104,7 +104,7 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 
 - The 99 agents are role records and can now become up to 99 bounded queued calls; they are not 99 independent persistent minds. Cancellation, provider-level per-request cancellation and adaptive retries remain future work.
 - The worker queue is thread-based and bounded, not an async distributed scheduler; GitHub runners remain ephemeral.
-- Semantic retrieval is lexical/Jaccard, not embeddings or a production knowledge graph.
+- Semantic retrieval is lexical (claim matches weighted above evidence/provenance text); source and URL tokens now support source-directed recall. It is not embeddings, entailment, or a production knowledge graph.
 - Quote provenance is checked and semantic judgments are aggregated conservatively and wired into discovery as a downgrade-only gate; embedding-based entailment, temporal consistency, adversarial source testing and a genuinely independent second verifier model remain unfinished unless `MD1_VERIFIER_MODEL` is configured. Publication dates are not supplied by the current gateway results and stay unknown (`published_at: null`) rather than being inferred.
 - Live web-tool success has not yet been demonstrated consistently with the current free OpenRouter model or the custom primary research agent. The gateway records failed attempts and does not promote them to evidence.
 - There is no autonomous SFT/LoRA/DPO training pipeline or candidate promotion flow.

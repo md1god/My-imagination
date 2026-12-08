@@ -430,7 +430,8 @@ impl SemanticMemory {
     }
 
     /// Lexical retrieval: records ranked by token overlap with the query
-    /// (claims weighted highest), newest first as a tie-breaker.
+    /// (claims weighted highest), including evidence and source provenance,
+    /// newest first as a tie-breaker. This is not semantic entailment.
     pub fn relevant(&self, query: &str, limit: usize) -> Vec<&KnowledgeRecord> {
         let query_tokens = token_set(query);
         if query_tokens.is_empty() {
@@ -442,10 +443,15 @@ impl SemanticMemory {
             .map(|record| {
                 let claim_tokens = token_set(&record.claim);
                 let rest_tokens = token_set(&format!(
-                    "{} {} {}",
+                    "{} {} {} {} {}",
                     record.evidence.join(" "),
                     record.open_questions.join(" "),
-                    record.source
+                    record.source,
+                    record.source_url,
+                    record
+                        .source_url
+                        .strip_prefix("https://")
+                        .unwrap_or(&record.source_url)
                 ));
                 let score = query_tokens.intersection(&claim_tokens).count() * 3
                     + query_tokens.intersection(&rest_tokens).count();
@@ -812,6 +818,26 @@ mod tests {
         let hits = memory.relevant("كيف يحدث التمثيل الضوئي?", 5);
         assert_eq!(hits.len(), 1);
         assert!(hits[0].claim.contains("التمثيل الضوئي"));
+        cleanup(&path);
+    }
+
+    #[test]
+    fn relevant_retrieval_finds_records_by_source_provenance() {
+        let path = temp_path("source-retrieval");
+        let mut memory = SemanticMemory::load(&path).unwrap();
+        let mut draft = KnowledgeDraft::sourced(
+            KnowledgeKind::Fact,
+            "الماء يغطي معظم سطح الأرض",
+            "NASA Earth Observatory",
+            "https://earthobservatory.nasa.gov/features/Water",
+        );
+        draft.evidence = vec!["معلومة منشورة عن الماء".into()];
+        draft.verification_status = VerificationStatus::Supported;
+        memory.upsert(draft, 100).unwrap();
+
+        let hits = memory.relevant("earthobservatory nasa", 5);
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].source_url.contains("earthobservatory.nasa.gov"));
         cleanup(&path);
     }
 }
