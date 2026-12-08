@@ -50,6 +50,7 @@
 | `MD1_MAX_SEARCHES_PER_CYCLE` | حد البحث والجلب؛ الافتراضي 3 |
 | `MD1_DAILY_TOKEN_BUDGET` | ميزانية رموز يومية؛ الافتراضي 12000، والصفر يعطل السحابة |
 | `MD1_MAX_PARALLEL_AGENTS` | عدد عمال `agents run`؛ الافتراضي 8، والحد 99 |
+| `agents bench [n] [goal]` | قياس زمني لمسبح العمال عند توازٍ 1 ثم 4 (بحد 9 وكلاء لكل مستوى)؛ الناتج في `organism/agent_benchmark.json`، والصفوف ذات `ok=0` لا تثبت إنتاجية مزود حية |
 | `MD1_AGENT_TIMEOUT_SECS` | مهلة طابور الوكلاء؛ الافتراضي 600 ثانية |
 | `MD1_AGENT_MAX_RETRIES` | إعادة محاولات الأخطاء العابرة؛ الافتراضي 1، والحد 2 |
 | `MD1_SEMANTIC_VERIFICATION` | إيقاف أحكام المدقق الدلالي عند `0`/`false`/`off`/`no`؛ الافتراضي مفعّل |

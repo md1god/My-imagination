@@ -33,6 +33,7 @@ Commands:
   status                 Show system identity and principles
   topology               List 33 councils and 99 logical agents
   agents run [n] [goal]  Run N real per-agent calls (1-99, bounded; offline when no provider)
+  agents bench [n] [goal] Measure worker pool at parallelism 1 and 4 (n<=9 per level)
   plan <goal>            Build and persist a routed research plan
   demo                   Run evidence-gate demonstration
   seed [N]               Run legacy online research cycles
@@ -168,7 +169,40 @@ fn main() {
                     Err(error) => Err(format!("agents run failed: {error}")),
                 }
             }
-            _ => Err("usage: agents run [n<=99] [goal]".into()),
+            Some("bench") => {
+                let n = args
+                    .get(3)
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(3)
+                    .clamp(1, 9);
+                let goal = args.iter().skip(4).cloned().collect::<Vec<_>>().join(" ");
+                let goal = if goal.trim().is_empty() {
+                    "inspect current state and propose one falsifiable next check".to_string()
+                } else {
+                    goal
+                };
+                match agent_runtime::run_benchmark(&goal, n, &[1, 4]) {
+                    Ok(rows) => {
+                        for row in &rows {
+                            println!(
+                                "parallelism={} scheduled={} ok={} offline={} errors={} cancelled={} elapsed_ms={} agents_per_minute={:.2}",
+                                row.parallelism,
+                                row.scheduled,
+                                row.ok,
+                                row.offline,
+                                row.errors,
+                                row.cancelled,
+                                row.elapsed_ms,
+                                row.agents_per_minute
+                            );
+                        }
+                        println!("log: organism/agent_benchmark.json (only ok>0 rows measure live provider throughput)");
+                        Ok(())
+                    }
+                    Err(error) => Err(format!("agents bench failed: {error}")),
+                }
+            }
+            _ => Err("usage: agents run [n<=99] [goal] | agents bench [n<=9] [goal]".into()),
         },
         "experiment" => match args.get(2).map(String::as_str) {
             Some("preregister") => {

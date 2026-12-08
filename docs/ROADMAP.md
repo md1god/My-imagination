@@ -63,7 +63,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Per-agent duration telemetry (`duration_ms`, run `elapsed_ms`, `agents_per_minute`, mean/max agent duration) with unit tests, as the measurement basis for a future quota benchmark.
 - [x] Actual model calls for separate queued role contexts (Explorer, Analyst and Verifier prompts).
 - [x] Isolated prompt context, token accounting, disagreement preservation and worker telemetry.
-- [ ] Benchmark a small worker pool against provider quotas before scaling to 99.
+- [ ] Benchmark a small worker pool against provider quotas before scaling to 99. (Measurement harness implemented: `agents bench [n<=9] [goal]` times parallelism 1 vs 4 into `organism/agent_benchmark.json`; a live quota benchmark still requires provider availability and is not claimed from offline/error rows.)
 
 ## Stage 4 — Independent experiments and continual learning
 

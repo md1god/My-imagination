@@ -19,7 +19,7 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | task | Task lifecycle and planning contract |
 | discovery | Hypotheses, counter-evidence, evidence provenance, source/publisher counts, lexical claim-support heuristic, wired semantic-verifier gate (downgrade-only, pre-persistence), conservative verdicts |
 | source | Canonical HTTPS normalization, quote-page match, quote offset in normalized page text, dedup, independent publisher counting, unknown-aware `published_at` |
-| agent_runtime | Bounded shared queue with 1-99 independent calls, configurable worker pool, isolated prompts, ordered JSONL telemetry, per-agent `duration_ms` and run elapsed/throughput summary; no self-modification |
+| agent_runtime | Bounded shared queue with 1-99 independent calls, configurable worker pool, isolated prompts, ordered JSONL telemetry, per-agent `duration_ms` and run elapsed/throughput summary, plus a capped worker-pool benchmark harness (`agents bench`, ≤9 agents/level, distinct goal per level so the resumable queue does not skip prior levels); no self-modification |
 | evaluation | Evidence and discovery-quality metrics |
 | audit | Append-only JSONL audit events |
 | identity | Persistent identity profile and operating principles |

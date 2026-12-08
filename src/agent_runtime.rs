@@ -516,6 +516,100 @@ pub fn run_agents_with_token(
     Ok(records)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BenchmarkRow {
+    pub parallelism: usize,
+    pub agents_requested: usize,
+    pub scheduled: usize,
+    pub elapsed_ms: u64,
+    pub agents_per_minute: f64,
+    pub ok: usize,
+    pub offline: usize,
+    pub errors: usize,
+    pub cancelled: usize,
+}
+
+fn normalize_levels(levels: &[usize]) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    for level in levels {
+        let clamped = (*level).clamp(1, MAX_AGENTS);
+        if !out.contains(&clamped) {
+            out.push(clamped);
+        }
+    }
+    if out.is_empty() {
+        out.push(1);
+    }
+    out
+}
+
+fn agents_per_minute(count: usize, elapsed_ms: u64) -> f64 {
+    if elapsed_ms == 0 {
+        0.0
+    } else {
+        count as f64 * 60_000.0 / elapsed_ms as f64
+    }
+}
+
+/// Measure the bounded worker pool at several parallelism levels.
+///
+/// Each level uses a distinct goal suffix, so the resumable per-goal queue
+/// does not skip agents completed at a previous level. The per-level agent
+/// count is capped at 9 to bound free-quota consumption; a manual live run
+/// still needs provider credentials and quota. Rows with `ok=0` measure
+/// offline/error behavior only and are not provider-throughput evidence.
+/// The previous `MD1_MAX_PARALLEL_AGENTS` value is restored afterwards.
+pub fn run_benchmark(
+    goal: &str,
+    agents_per_level: usize,
+    levels: &[usize],
+) -> Result<Vec<BenchmarkRow>, String> {
+    let agents_per_level = agents_per_level.clamp(1, 9);
+    let levels = normalize_levels(levels);
+    let previous_parallelism = std::env::var("MD1_MAX_PARALLEL_AGENTS").ok();
+    let outcome = (|| {
+        let mut rows = Vec::new();
+        for level in &levels {
+            std::env::set_var("MD1_MAX_PARALLEL_AGENTS", level.to_string());
+            let bench_goal = format!("{goal} [worker-benchmark parallelism={level}]");
+            let started = Instant::now();
+            let records = run_agents(&bench_goal, agents_per_level, None)?;
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            rows.push(BenchmarkRow {
+                parallelism: *level,
+                agents_requested: agents_per_level,
+                scheduled: records.len(),
+                elapsed_ms,
+                agents_per_minute: agents_per_minute(records.len(), elapsed_ms),
+                ok: records.iter().filter(|r| r.status == "ok").count(),
+                offline: records.iter().filter(|r| r.status == "offline").count(),
+                errors: records.iter().filter(|r| r.status == "error").count(),
+                cancelled: records.iter().filter(|r| r.cancelled).count(),
+            });
+        }
+        Ok::<Vec<BenchmarkRow>, String>(rows)
+    })();
+    match &previous_parallelism {
+        Some(value) => std::env::set_var("MD1_MAX_PARALLEL_AGENTS", value),
+        None => std::env::remove_var("MD1_MAX_PARALLEL_AGENTS"),
+    }
+    let rows = outcome?;
+    let report = serde_json::json!({
+        "timestamp_unix": now(),
+        "goal": goal,
+        "agents_per_level": agents_per_level,
+        "rows": rows,
+        "note": "Worker-pool timing harness. Only rows with ok>0 measure live provider throughput; offline/error rows do not. Timing is not evidence of consciousness or of 99 concurrent minds.",
+    });
+    fs::create_dir_all("organism").map_err(|e| e.to_string())?;
+    fs::write(
+        "organism/agent_benchmark.json",
+        serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -689,5 +783,13 @@ mod tests {
         let token = CancellationToken::with_timeout(Duration::from_millis(1));
         thread::sleep(Duration::from_millis(5));
         assert!(token.is_cancelled());
+    }
+
+    #[test]
+    fn benchmark_levels_are_clamped_and_deduplicated() {
+        assert_eq!(normalize_levels(&[0, 4, 4, 200]), vec![1, 4, 99]);
+        assert_eq!(normalize_levels(&[]), vec![1]);
+        assert_eq!(agents_per_minute(6, 30_000), 12.0);
+        assert_eq!(agents_per_minute(6, 0), 0.0);
     }
 }
