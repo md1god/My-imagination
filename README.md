@@ -294,3 +294,8 @@ The 99-agent queue now tracks both attempted and successful IDs per exact goal. 
 ## CI verification — worker queue and schema gates
 
 Rust CI run #206 on the worker-queue fairness change passed formatting, dependency checking, and the locked test suite (109 passed, 0 failed). The run validates the code commit `cb77a4890f5508c5b2765840b9e10410a2bd5354`; the later main commits in this phase only update documentation.
+
+
+## Worker execution trigger correction — 2026-12-08
+
+Inspection of companion workflow run #39 showed that the research cycle completed and persisted state, but the 99-worker execution and ledger-validation steps were skipped on manual dispatch because the `run_agents` input was absent/empty. The companion workflow now treats an omitted input as the default enabled state and skips workers only when `run_agents=false` is explicitly selected. The run #39 research cycle remained `offline-discovery` because OpenRouter returned HTTP 429 with its free daily quota exhausted; it produced no external sources or verified claims. The workflow correction is committed, but its next Actions run is required to prove that the worker batch actually starts.
