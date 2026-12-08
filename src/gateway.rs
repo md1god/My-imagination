@@ -631,7 +631,11 @@ impl ModelGateway {
                 retryable: false,
             });
         }
-        let models: Vec<String> = self.openrouter_free_models()?.into_iter().take(4).collect();
+        let models: Vec<String> = self
+            .openrouter_free_models()?
+            .into_iter()
+            .take(4)
+            .collect();
         if models.is_empty() {
             return Err(RequestError {
                 message: "لم يعرض OpenRouter أي نموذج :free بسعر إدخال وإخراج يساوي صفرًا؛ لم يُطلب نموذج مدفوع.".into(),
@@ -1188,7 +1192,9 @@ mod tests {
         ];
         let selected = prioritize_free_models(models, "auto-free");
         assert_eq!(selected.len(), 4);
-        assert!(selected.iter().all(|model| model.starts_with("openrouter/")));
+        assert!(selected
+            .iter()
+            .all(|model| model.starts_with("openrouter/")));
     }
 
     #[test]
