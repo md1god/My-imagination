@@ -886,7 +886,9 @@ fn parse_opencode_events(
                     search_attempts = search_attempts.saturating_add(1);
                     if let Some(query) = input.get("query").and_then(Value::as_str) {
                         let query = query.trim();
-                        if !query.is_empty() && !queries.iter().any(|existing: &String| existing == query) {
+                        if !query.is_empty()
+                            && !queries.iter().any(|existing: &String| existing == query)
+                        {
                             queries.push(query.to_string());
                         }
                     }
@@ -1162,7 +1164,10 @@ mod tests {
         .to_string();
 
         let parsed = parse_opencode_events(
-            &format!("{stream}\n{}", json!({"type":"text","part":{"text":"No sources available."}})),
+            &format!(
+                "{stream}\n{}",
+                json!({"type":"text","part":{"text":"No sources available."}})
+            ),
             "model-free",
             3,
         )
@@ -1204,7 +1209,7 @@ mod tests {
                     }
                 }
             }),
-            json!({"type":"text","part":{"text":"The source could not be fetched."}})
+            json!({"type":"text","part":{"text":"The source could not be fetched."}}),
         ]
         .iter()
         .map(Value::to_string)
@@ -1218,7 +1223,10 @@ mod tests {
         assert_eq!(parsed.fetch_attempts, 1);
         assert_eq!(parsed.completed_fetch_calls, 0);
         assert!(parsed.web_fetch_results.is_empty());
-        assert_eq!(parsed.tool_errors, vec!["webfetch:error:timeout".to_string()]);
+        assert_eq!(
+            parsed.tool_errors,
+            vec!["webfetch:error:timeout".to_string()]
+        );
     }
 
     #[test]
