@@ -150,3 +150,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 
 - [x] Move the scheduled free research cycle to once daily after the provider's UTC reset; retain manual dispatch and fail-closed validation.
+
+
+- [x] Convert provider rate-limit/configuration failures into explicit, evidence-free offline-discovery cycles so the organism can persist valid operational state; preserve the state validator and never mark offline output as sourced knowledge.
+- [ ] Confirm the queued automation run persists only a valid offline cycle while OpenRouter quota is exhausted, then resume sourced research after the daily reset.
