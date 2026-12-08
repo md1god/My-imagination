@@ -106,3 +106,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Prevent repeated judgments from one model from masquerading as independent semantic verification; require two distinct normalized model identifiers for `supported`, retain all judgments for audit, and add a regression test.
 - [ ] Run the new verifier regression and the complete `cargo fmt --check` / `cargo test --locked` gates on the resulting commit; confirm the corresponding GitHub Actions run.
 - [ ] Demonstrate a live cycle with two genuinely distinct verifier models and two independently published, quotation-backed sources. Distinct model IDs alone do not establish statistical or epistemic independence.
+
+
+- [x] Add bounded two-model semantic verification through `MD1_VERIFIER_MODELS` (up to two distinct free model IDs × two verified quotations each); preserve single-model compatibility without treating it as independent consensus.
+- [ ] Configure two currently available zero-price verifier models in the automation workflow and demonstrate a live cycle with accepted, independently published evidence.
