@@ -256,7 +256,7 @@ On current `main`, local gates passed: `cargo fmt --all --check`, `cargo test --
 
 ## URL parser dependency security update — 2026-12-08
 
-The moderate GitHub advisory was on `My-imagination`, not `MD-automation`: `url 2.5.0` pulled vulnerable `idna 0.5.0` transitively for the runtime URL parser. The project now pins `url 2.5.4`, which resolves `idna 1.1.0`, and removes an unused direct `idna 1.0.0` pin. `cargo tree --locked -i idna` confirms the affected `0.5.0` release is absent. GitHub marks alert #1 Fixed, closed by commit `3c774a6`; Actions run 48039415347 passed on that fix commit. The latest main CI failure 48040468415 was unrelated to the dependency and is being corrected.
+The moderate GitHub advisory was on `My-imagination`, not `MD-automation`: `url 2.5.0` pulled vulnerable `idna 0.5.0` transitively for the runtime URL parser. The project now pins `url 2.5.4`, which resolves `idna 1.1.0`, and removes an unused direct `idna 1.0.0` pin. `cargo tree --locked -i idna` confirms the affected `0.5.0` release is absent. GitHub marks alert #1 Fixed, closed by commit `3c774a6`; Actions run 48039415347 passed on that fix commit. The unrelated CI failure 48040468415 was corrected in `2d084bd`; Rust Actions run 48041184899 passed on that commit.
 
 
 ### Multi-model confirmation aggregation
@@ -268,4 +268,4 @@ For every pair of distinct model identities, the semantic verifier intersects th
 
 - Prediction records are append-ordered by strictly increasing organism cycle number. Both append and load reject duplicate or backward cycle numbers, preserving the temporal meaning of the holdout split; malformed ordering fails closed rather than silently producing a misleading score.
 - The ledger is a single-writer runtime artifact. The ordering check is not a cross-process lock; concurrent writers must be serialized by the runner.
-- The loader explicitly types its record vector as `Vec<PredictionRecord>` so the ordering check compiles; newline fixtures now contain actual JSONL record separators. Local gates pass after this fix (140 total tests, including 7 prediction tests); Actions rerun is pending.
+- The loader explicitly types its record vector as `Vec<PredictionRecord>` so the ordering check compiles; newline fixtures now contain actual JSONL record separators. Local gates pass after this fix (140 total tests, including 7 prediction tests); Actions run 48041184899 passed on `2d084bd`.

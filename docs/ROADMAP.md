@@ -265,19 +265,19 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 ## Prediction metric CI correction — 2026-12-08
 
 - [x] Remove the invalid Eq derive from CycleMetrics after introducing an f64 confidence field; preserve PartialEq and runtime finite-range validation.
-- [ ] Confirm the complete CI run for the correction and the adjacent prediction-ledger implementation.
+- [x] Confirmed the correction and adjacent prediction-ledger implementation on Rust Actions run 48041184899 (`2d084bd`).
 
 
 ## Prediction integration CI correction — 2026-12-08
 
 - [x] Restore the required post-evidence confidence field in the CycleMetrics initializer after wiring pre-cycle prediction and Brier scoring.
-- [ ] Confirm Rust CI passes with the prediction ledger integrated into the organism cycle and status command.
+- [x] Confirmed Rust CI passes with the prediction ledger integrated into the organism cycle and status command on run 48041184899 (`2d084bd`).
 
 
 ## Bounded-context regression test — 2026-12-08
 
 - [x] Correct the test to respect the helper's documented normalized lowercase output and add an explicit case-insensitive equivalence assertion.
-- [ ] Re-run formatting and all locked tests; do not mark bounded-context integration complete until the CI run is green.
+- [x] Re-ran formatting and all locked tests; bounded-context integration passed Rust Actions run 48041184899 (`2d084bd`).
 
 
 ## Daily provider quota handling — 2026-12-08
@@ -312,5 +312,5 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 - [x] Enforce strictly increasing cycle numbers on append and load so duplicate/out-of-order records cannot silently invalidate temporal holdout interpretation.
 - [x] Add regression coverage for duplicate and backward cycle ordering.
 - [x] Fix E0282 with an explicit `Vec<PredictionRecord>` type and replace both literal backslash-n fixture suffixes with actual JSONL newline escapes; local formatting and all 140 tests pass (13 semantic-memory, 7 prediction).
-- [ ] Verify Rust Actions after the repair; the preceding run 48040468415 failed before tests with E0282.
+- [x] Verified Rust Actions after the repair: run 48041184899 passed on `2d084bd`; preceding run 48040468415 failed before tests with E0282 and is resolved.
 - [ ] Keep prediction-ledger writes single-writer; the monotonicity guard is not an inter-process lock.
