@@ -264,7 +264,7 @@ pub fn extract_json_object(text: &str) -> Option<Value> {
     serde_json::from_str(&text[start..=end]).ok()
 }
 
-const MAX_SEMANTIC_JUDGMENTS: usize = 4;
+const MAX_SEMANTIC_JUDGMENTS: usize = 2;
 
 fn semantic_verification_enabled() -> bool {
     !matches!(
@@ -282,6 +282,37 @@ fn verifier_model_override() -> Option<String> {
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
+}
+
+/// Up to two explicitly configured free verifier models. If no list is
+/// supplied, preserve the legacy single-model override; absent both, the
+/// research model is reused and the result cannot claim model independence.
+fn verifier_model_overrides() -> Vec<String> {
+    let configured = std::env::var("MD1_VERIFIER_MODELS")
+        .ok()
+        .map(|value| {
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let mut unique = Vec::new();
+    for model in configured {
+        if !unique.iter().any(|seen: &String| seen.eq_ignore_ascii_case(&model)) {
+            unique.push(model);
+        }
+        if unique.len() == 2 {
+            break;
+        }
+    }
+    if unique.is_empty() {
+        verifier_model_override().into_iter().collect()
+    } else {
+        unique
+    }
 }
 
 /// Parse one verifier-model response. Unparsable responses become an
@@ -373,13 +404,17 @@ fn collect_semantic_judgments(
     if !semantic_verification_enabled() {
         return Vec::new();
     }
-    match verifier_model_override() {
-        Some(model) => match Brain::try_new_with_model_override(Some(&model)) {
-            Ok(Some(verifier)) => collect_judgments_with_brain(claim, records, &verifier),
-            _ => Vec::new(),
-        },
-        None => collect_judgments_with_brain(claim, records, main_brain),
+    let models = verifier_model_overrides();
+    if models.is_empty() {
+        return collect_judgments_with_brain(claim, records, main_brain);
     }
+    let mut judgments = Vec::new();
+    for model in models {
+        if let Ok(Some(verifier)) = Brain::try_new_with_model_override(Some(&model)) {
+            judgments.extend(collect_judgments_with_brain(claim, records, &verifier));
+        }
+    }
+    judgments
 }
 
 /// Conservative semantic gate: it can only downgrade a positive outcome.
@@ -782,13 +817,14 @@ pub fn explore(
         ));
     }
     rationale.push(format!(
-        "semantic_verification: status={} entailments={} contradictions={} unclear={} confidence={:.3} verifier_model_configured={} warnings={:?}",
+        "semantic_verification: status={} entailments={} contradictions={} unclear={} distinct_models={} confidence={:.3} verifier_models_configured={} warnings={:?}",
         semantic_verification.status,
         semantic_verification.entailment_count,
         semantic_verification.contradiction_count,
         semantic_verification.unclear_count,
+        semantic_verification.distinct_model_count,
         semantic_verification.confidence,
-        verifier_model_override().is_some(),
+        verifier_model_overrides().len(),
         semantic_verification.warnings
     ));
 
