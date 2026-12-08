@@ -19,6 +19,8 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Performance self-model with cycle metrics, capability rates, token accounting, tool-error categories and recovery backup.
 - [x] Preregistered baseline/candidate experiment framework, per-experiment sample journals, random assignment and Fisher exact analysis.
 - [x] Rust CI with formatting, locked dependency check and locked tests.
+- [x] Source provenance hardening (canonical HTTPS URL, quote-page match, dedup, independent publisher count) + lexical claim-support heuristic (`src/source.rs`).
+- [x] Bounded real per-agent execution path (`agents run [n<=99] [goal]`, isolated prompt per role, JSONL run log; offline-safe). Not 99 concurrent workers.
 
 ## Current verification status
 

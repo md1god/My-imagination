@@ -9,6 +9,7 @@ use crate::semantic_memory::{
     jaccard, normalize_text, token_set, KnowledgeDraft, KnowledgeKind, SemanticMemory,
     VerificationStatus, UNSOURCED_MAX_CONFIDENCE, UNSOURCED_SOURCE,
 };
+use crate::source;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -291,6 +292,12 @@ pub struct DiscoveryReport {
     pub rationale: Vec<String>,
     pub support_count: usize,
     pub counter_count: usize,
+    #[serde(default)]
+    pub verified_sources: usize,
+    #[serde(default)]
+    pub independent_publishers: usize,
+    #[serde(default)]
+    pub claim_supported_quotes: usize,
     pub confidence: f64,
     pub new_questions: Vec<String>,
     pub alternative_explanations: Vec<String>,
@@ -659,6 +666,39 @@ pub fn explore(
         }
     }
 
+    // Source/provenance verification summary (functional indicator, not truth proof).
+    let mut source_records: Vec<crate::source::SourceRecord> = support
+        .iter()
+        .chain(counter.iter())
+        .map(|e| crate::source::SourceRecord {
+            url: e.locator.clone(),
+            title: e.source.clone(),
+            publisher: crate::source::publisher_from_url(&e.locator),
+            quote: e.excerpt_or_note.clone(),
+            locator: e.locator.clone(),
+            verified: e.independently_verified,
+            supports_claim: e.supports_claim
+                && crate::source::lexical_claim_support(&hypothesis_claim, &e.excerpt_or_note),
+        })
+        .collect();
+    crate::source::dedupe(&mut source_records);
+    let verified_sources = source_records.iter().filter(|r| r.verified).count();
+    let independent_publishers = crate::source::independent_publishers(&source_records);
+    let claim_supported_quotes = source_records
+        .iter()
+        .filter(|r| {
+            r.verified
+                && r.supports_claim
+                && crate::source::lexical_claim_support(&hypothesis_claim, &r.quote)
+        })
+        .count();
+    if verified_sources > 0 {
+        rationale.push(format!(
+            "source_provenance: verified_sources={} independent_publishers={} claim_supported_quotes={} (quote matched fetched page; lexical claim support is heuristic, not semantic proof)",
+            verified_sources, independent_publishers, claim_supported_quotes
+        ));
+    }
+
     Ok(DiscoveryReport {
         question,
         hypothesis_claim,
@@ -675,6 +715,9 @@ pub fn explore(
         rationale,
         support_count: support.len(),
         counter_count: counter.len(),
+        verified_sources,
+        independent_publishers,
+        claim_supported_quotes,
         confidence,
         new_questions,
         alternative_explanations: alternatives,

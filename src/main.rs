@@ -1,3 +1,4 @@
+mod agent_runtime;
 mod audit;
 mod brain;
 mod council;
@@ -15,6 +16,7 @@ mod scheduler;
 mod seed;
 mod self_model;
 mod semantic_memory;
+mod source;
 mod task;
 mod tools;
 
@@ -27,6 +29,7 @@ fn help() {
 Commands:
   status                 Show system identity and principles
   topology               List 33 councils and 99 logical agents
+  agents run [n] [goal]  Run N real per-agent calls (1-99, bounded; offline when no provider)
   plan <goal>            Build and persist a routed research plan
   demo                   Run evidence-gate demonstration
   seed [N]               Run legacy online research cycles
@@ -45,7 +48,7 @@ Commands:
   help                   Show this help
 
 Examples:
-  cargo run -- plan "ابحث عن تفسير قابل للاختبار"
+  cargo run -- plan "ط§ط¨ط­ط« ط¹ظ† طھظپط³ظٹط± ظ‚ط§ط¨ظ„ ظ„ظ„ط§ط®طھط¨ط§ط±"
   cargo run -- organism status
   cargo run -- organism run 3
 
@@ -82,7 +85,7 @@ fn main() {
         "plan" => {
             let goal = args.iter().skip(2).cloned().collect::<Vec<_>>().join(" ");
             if goal.trim().is_empty() {
-                Err("اكتب الهدف بعد plan.".into())
+                Err("ط§ظƒطھط¨ ط§ظ„ظ‡ط¯ظپ ط¨ط¹ط¯ plan.".into())
             } else {
                 engine::create_plan(&goal)
             }
@@ -90,7 +93,7 @@ fn main() {
         "seed" => {
             if let Some(n) = args.get(2) {
                 if n.parse::<u64>().is_err() {
-                    Err("عدد الدورات غير صالح.".into())
+                    Err("ط¹ط¯ط¯ ط§ظ„ط¯ظˆط±ط§طھ ط؛ظٹط± طµط§ظ„ط­.".into())
                 } else {
                     env::set_var("CYCLES", n);
                     run_seed()
@@ -110,14 +113,27 @@ fn main() {
                     .unwrap_or(1);
                 organism::run(n)
             }
-            other => Err(format!("أمر organism غير معروف: {other}")),
+            other => Err(format!("ط£ظ…ط± organism ط؛ظٹط± ظ…ط¹ط±ظˆظپ: {other}")),
+        },
+        "agents" => match args.get(2).map(String::as_str) {
+            Some("run") => {
+                let n = args.get(3).and_then(|s| s.parse::<usize>().ok()).unwrap_or(3).clamp(1, 99);
+                let goal = args.iter().skip(4).cloned().collect::<Vec<_>>().join(" ");
+                let goal = if goal.trim().is_empty() { "inspect current state and propose one falsifiable next check".to_string() } else { goal };
+                let runs = agent_runtime::run_agents(&goal, n, None)?;
+                for r in &runs { println!("agent#{:>2} {:<8} {:<24} {}", r.agent_id, r.role, r.council, r.status); }
+                println!("runs={} ok={} offline={} errors={} budget_exhausted={}", runs.len(), runs.iter().filter(|r|r.status=="ok").count(), runs.iter().filter(|r|r.status=="offline").count(), runs.iter().filter(|r|r.status=="error").count(), runs.iter().filter(|r|r.status=="budget_exhausted").count());
+                println!("log: organism/agent_runs.jsonl (functional indicators only; no consciousness claim)");
+                Ok(())
+            }
+            _ => Err("usage: agents run [n<=99] [goal]".into()),
         },
         "experiment" => match args.get(2).map(String::as_str) {
             Some("preregister") => {
                 let values = args.get(3..8).unwrap_or_default();
                 let hypothesis = args.iter().skip(8).cloned().collect::<Vec<_>>().join(" ");
                 if values.len() != 5 || hypothesis.trim().is_empty() {
-                    Err("الاستخدام: experiment preregister <id> <metric> <higher|lower> <baseline-free-model> <candidate-free-model> <hypothesis>".into())
+                    Err("ط§ظ„ط§ط³طھط®ط¯ط§ظ…: experiment preregister <id> <metric> <higher|lower> <baseline-free-model> <candidate-free-model> <hypothesis>".into())
                 } else {
                     match (
                         experiment::ExperimentMetric::parse(&values[1]),
@@ -141,9 +157,9 @@ fn main() {
             }
             Some("analyze") => match args.get(3) {
                 Some(id) => experiment::analyze(id).map(|result| experiment::print_result(&result)),
-                None => Err("الاستخدام: experiment analyze <id>".into()),
+                None => Err("ط§ظ„ط§ط³طھط®ط¯ط§ظ…: experiment analyze <id>".into()),
             },
-            _ => Err("أمر experiment غير معروف. الاستخدام: experiment preregister|analyze ...".into()),
+            _ => Err("ط£ظ…ط± experiment ط؛ظٹط± ظ…ط¹ط±ظˆظپ. ط§ظ„ط§ط³طھط®ط¯ط§ظ…: experiment preregister|analyze ...".into()),
         },
         "evolve" => match args.get(2).map(String::as_str) {
             Some("assess") => {
@@ -151,7 +167,7 @@ fn main() {
                 let candidate = args.get(4);
                 match (baseline, candidate) {
                     (Some(b), Some(c)) => evolution::run_assess(b, c),
-                    _ => Err("الاستخدام: evolve assess <baseline.json> <candidate.json>".into()),
+                    _ => Err("ط§ظ„ط§ط³طھط®ط¯ط§ظ…: evolve assess <baseline.json> <candidate.json>".into()),
                 }
             }
             Some("assess-discovery") => {
@@ -160,13 +176,13 @@ fn main() {
                 match (baseline, candidate) {
                     (Some(b), Some(c)) => evolution::run_assess_discovery(b, c),
                     _ => Err(
-                        "الاستخدام: evolve assess-discovery <baseline.json> <candidate.json>"
+                        "ط§ظ„ط§ط³طھط®ط¯ط§ظ…: evolve assess-discovery <baseline.json> <candidate.json>"
                             .into(),
                     ),
                 }
             }
             _ => Err(
-                "أمر evolve غير معروف. الاستخدام: evolve assess|assess-discovery <baseline.json> <candidate.json>"
+                "ط£ظ…ط± evolve ط؛ظٹط± ظ…ط¹ط±ظˆظپ. ط§ظ„ط§ط³طھط®ط¯ط§ظ…: evolve assess|assess-discovery <baseline.json> <candidate.json>"
                     .into(),
             ),
         },
@@ -176,11 +192,11 @@ fn main() {
         }
         other => {
             help();
-            Err(format!("أمر غير معروف: {other}"))
+            Err(format!("ط£ظ…ط± ط؛ظٹط± ظ…ط¹ط±ظˆظپ: {other}"))
         }
     };
     if let Err(e) = result {
-        eprintln!("خطأ: {e}");
+        eprintln!("ط®ط·ط£: {e}");
         process::exit(1);
     }
 }
@@ -192,7 +208,7 @@ fn run_seed() -> Result<(), String> {
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(3);
     for i in 0..cycles {
-        println!("--- دورة البحث {} ---", i + 1);
+        println!("--- ط¯ظˆط±ط© ط§ظ„ط¨ط­ط« {} ---", i + 1);
         seed.cycle();
     }
     Ok(())

@@ -17,7 +17,9 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | council | 33-council / 99-role logical registry |
 | scheduler | Deterministic role routing |
 | task | Task lifecycle and planning contract |
-| discovery | Hypotheses, counter-evidence, evidence provenance and conservative verdicts |
+| discovery | Hypotheses, counter-evidence, evidence provenance, source/publisher counts, lexical claim-support heuristic, conservative verdicts |
+| source | Canonical HTTPS normalization, quote-page match, dedup, independent publisher counting |
+| agent_runtime | Real bounded per-agent calls (1-99, isolated prompt, JSONL run log); no self-modification |
 | evaluation | Evidence and discovery-quality metrics |
 | audit | Append-only JSONL audit events |
 | identity | Persistent identity profile and operating principles |
