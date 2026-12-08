@@ -1477,19 +1477,22 @@ mod tests {
         let entails = parse_semantic_judgment(
             "m1",
             "{\"label\":\"entails\",\"confidence\":0.8,\"rationale\":\"quote states it\"}",
+            "https://a.example/source",
         );
         assert_eq!(entails.label, JudgmentLabel::Entails);
         assert_eq!(entails.confidence, 0.8);
+        assert_eq!(entails.source_url.as_deref(), Some("https://a.example/source"));
         let contradicts = parse_semantic_judgment(
             "m1",
             "{\"label\":\"contradicts\",\"confidence\":0.7,\"rationale\":\"opposite\"}",
+            "https://b.example/source",
         );
         assert_eq!(contradicts.label, JudgmentLabel::Contradicts);
-        let invalid = parse_semantic_judgment("m1", "not json at all");
+        let invalid = parse_semantic_judgment("m1", "not json at all", "https://a.example/source");
         assert_eq!(invalid.label, JudgmentLabel::Unclear);
         assert_eq!(invalid.confidence, 0.0);
         let bad_confidence =
-            parse_semantic_judgment("m1", "{\"label\":\"entails\",\"confidence\":\"high\"}");
+            parse_semantic_judgment("m1", "{\"label\":\"entails\",\"confidence\":\"high\"}", "https://a.example/source");
         assert_eq!(bad_confidence.confidence, 0.0);
     }
 
@@ -1500,6 +1503,8 @@ mod tests {
             independent_publisher_count: 2,
             distinct_model_count: 2,
             entailing_model_count: 2,
+            independently_confirming_model_count: 2,
+            common_entailing_source_count: 2,
             entailment_count: 0,
             contradiction_count: 0,
             unclear_count: 0,
