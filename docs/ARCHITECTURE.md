@@ -125,3 +125,8 @@ The `supported` decision now additionally requires at least two distinct, non-em
 
 
 The support invariant is stricter than merely seeing two model IDs: at least two distinct models must each issue an `Entails` judgment. `entailing_model_count` is serialized with a backward-compatible default and drives the `supported` gate and confidence discount. A model that returns only `Unclear` cannot be used to launder repeated affirmative judgments from another model into independent support.
+
+
+## Live-run evidence gate (2026-12-08)
+
+MD-automation run #21 executed a real free-model search cycle (4 completed searches, 30 results, 2 fetched pages) but produced zero parsed quotation candidates. The persistence validator correctly rejected the cycle; no new state was committed. The automation now pins the primary research model to `openrouter/google/gemma-4-31b-it:free`, whose current OpenRouter listing advertises zero input/output price and tool calling. The gateway still performs its own live free-catalogue checks. A successful tool call is not accepted research evidence; exact quote-to-fetched-page matching remains mandatory.
