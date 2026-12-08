@@ -157,3 +157,8 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 
 - [x] Classify free-provider 429/Retry-After and CLI timeout exits as non-retryable; retain bounded retries for transient connection failures.
+
+
+- [x] Implement resumable 99-agent execution: skip only successful records for the same goal, checkpoint schema-valid JSON, retry failed agents in later batches, and persist the append-only worker ledger.
+- [x] Configure the free automation to run at most 20 independent LLM workers/day with concurrency 5; reserve remaining daily free requests for research and semantic verification.
+- [ ] Execute the first live 20-worker batch after the provider reset, then track cumulative successful workers toward 99 without paid fallback.
