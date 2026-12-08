@@ -214,6 +214,13 @@ pub struct GatewayResponse {
     pub web_search_results: Vec<WebSearchResult>,
     /// Page text extracted only from completed OpenCode webfetch tool events.
     pub web_fetch_results: Vec<WebFetchResult>,
+    /// Attempted calls, including tool errors.
+    pub search_attempts: u32,
+    pub completed_search_calls: u32,
+    pub fetch_attempts: u32,
+    pub completed_fetch_calls: u32,
+    /// Sanitized tool-error categories, never raw secrets or page contents.
+    pub tool_errors: Vec<String>,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub provider: String,
@@ -503,6 +510,20 @@ impl ModelGateway {
             message,
             retryable: true,
         })?;
+        eprintln!(
+            "opencode-tool-stats model={} search_attempts={} searches_completed={} results={} fetch_attempts={} fetches_completed={} pages={} errors={}",
+            model,
+            response.search_attempts,
+            response.completed_search_calls,
+            response.web_search_results.len(),
+            response.fetch_attempts,
+            response.completed_fetch_calls,
+            response.web_fetch_results.len(),
+            response.tool_errors.len()
+        );
+        for error in &response.tool_errors {
+            eprintln!("opencode-tool-error {error}");
+        }
         response.provider = ProviderKind::OpenCodeCli.label().to_string();
         response.model = model.clone();
         Ok(response)
@@ -632,6 +653,11 @@ impl ModelGateway {
                 queries: Vec::new(),
                 web_search_results: Vec::new(),
                 web_fetch_results: Vec::new(),
+                search_attempts: 0,
+                completed_search_calls: 0,
+                fetch_attempts: 0,
+                completed_fetch_calls: 0,
+                tool_errors: Vec::new(),
                 input_tokens: parsed["usage"]["prompt_tokens"].as_u64(),
                 output_tokens: parsed["usage"]["completion_tokens"].as_u64(),
                 provider: ProviderKind::OpenRouter.label().to_string(),
@@ -790,6 +816,27 @@ fn first_url(value: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
+fn classify_tool_error(value: &Value) -> &'static str {
+    let message = value.as_str().unwrap_or_default().to_ascii_lowercase();
+    if message.contains("401") || message.contains("unauthorized") {
+        "unauthorized"
+    } else if message.contains("403") || message.contains("forbidden") {
+        "forbidden"
+    } else if message.contains("429") || message.contains("rate limit") {
+        "rate_limited"
+    } else if message.contains("timeout") || message.contains("timed out") {
+        "timeout"
+    } else if message.contains("permission") || message.contains("denied") {
+        "permission_denied"
+    } else if message.contains("provider") || message.contains("integration") {
+        "provider_unavailable"
+    } else if message.contains("cancel") {
+        "cancelled"
+    } else {
+        "unclassified"
+    }
+}
+
 fn parse_opencode_events(
     stream: &str,
     model: &str,
@@ -799,6 +846,11 @@ fn parse_opencode_events(
     let mut queries = Vec::new();
     let mut search_results: Vec<WebSearchResult> = Vec::new();
     let mut fetched_pages: Vec<WebFetchResult> = Vec::new();
+    let mut search_attempts = 0u32;
+    let mut completed_search_calls = 0u32;
+    let mut fetch_attempts = 0u32;
+    let mut completed_fetch_calls = 0u32;
+    let mut tool_errors = Vec::new();
     let mut input_tokens = 0u64;
     let mut output_tokens = 0u64;
     let mut saw_usage = false;
@@ -824,11 +876,35 @@ fn parse_opencode_events(
                     .unwrap_or_default()
                     .to_ascii_lowercase();
                 let state = &part["state"];
+                let input = &state["input"];
                 let status = state["status"].as_str().unwrap_or_default();
-                if !matches!(status, "completed" | "success" | "done") {
+                let completed = matches!(status, "completed" | "success" | "done");
+
+                // Record intent before checking status. Failed calls are telemetry,
+                // never successful search results or fetched evidence.
+                if tool.contains("search") {
+                    search_attempts = search_attempts.saturating_add(1);
+                    if let Some(query) = input.get("query").and_then(Value::as_str) {
+                        let query = query.trim();
+                        if !query.is_empty() && !queries.iter().any(|existing: &String| existing == query) {
+                            queries.push(query.to_string());
+                        }
+                    }
+                } else if tool.contains("fetch") {
+                    fetch_attempts = fetch_attempts.saturating_add(1);
+                }
+
+                if !completed {
+                    if tool.contains("search") || tool.contains("fetch") {
+                        let category = classify_tool_error(&state["error"]);
+                        let entry = format!("{tool}:{status}:{category}");
+                        if !tool_errors.contains(&entry) {
+                            tool_errors.push(entry);
+                        }
+                    }
                     continue;
                 }
-                let input = &state["input"];
+
                 let output = state
                     .get("output")
                     .or_else(|| state.pointer("/metadata/output"))
@@ -837,12 +913,7 @@ fn parse_opencode_events(
                 let output_text = value_text(&output);
 
                 if tool.contains("search") {
-                    if let Some(query) = input.get("query").and_then(Value::as_str) {
-                        if !query.trim().is_empty() && !queries.iter().any(|q: &String| q == query)
-                        {
-                            queries.push(query.to_string());
-                        }
-                    }
+                    completed_search_calls = completed_search_calls.saturating_add(1);
                     for (title, url) in extract_url_title_pairs(&output_text) {
                         if search_results.len() < (search_limit as usize).saturating_mul(10)
                             && !search_results.iter().any(|item| item.url == url)
@@ -860,7 +931,13 @@ fn parse_opencode_events(
                     {
                         continue;
                     }
-                    let title = state["title"].as_str().unwrap_or_default().to_string();
+                    completed_fetch_calls = completed_fetch_calls.saturating_add(1);
+                    // In the V2 CLI, state.title is the tool name; prefer a result title.
+                    let title = search_results
+                        .iter()
+                        .find(|result| result.url == url)
+                        .map(|result| result.title.clone())
+                        .unwrap_or_default();
                     fetched_pages.push(WebFetchResult {
                         title,
                         url,
@@ -891,6 +968,11 @@ fn parse_opencode_events(
         queries,
         web_search_results: search_results,
         web_fetch_results: fetched_pages,
+        search_attempts,
+        completed_search_calls,
+        fetch_attempts,
+        completed_fetch_calls,
+        tool_errors,
         input_tokens: saw_usage.then_some(input_tokens),
         output_tokens: saw_usage.then_some(output_tokens),
         provider: ProviderKind::OpenCodeCli.label().to_string(),
@@ -1052,11 +1134,91 @@ mod tests {
         assert_eq!(parsed.web_search_results.len(), 1);
         assert_eq!(parsed.web_search_results[0].url, "https://example.org/page");
         assert_eq!(parsed.web_fetch_results.len(), 1);
+        assert_eq!(parsed.search_attempts, 1);
+        assert_eq!(parsed.completed_search_calls, 1);
+        assert_eq!(parsed.fetch_attempts, 1);
+        assert_eq!(parsed.completed_fetch_calls, 1);
+        assert!(parsed.tool_errors.is_empty());
         assert!(parsed.web_fetch_results[0]
             .text
             .contains("verified quotation"));
         assert_eq!(parsed.input_tokens, Some(120));
         assert_eq!(parsed.output_tokens, Some(40));
+    }
+
+    #[test]
+    fn failed_websearch_keeps_attempted_query_but_never_fabricates_results() {
+        let stream = json!({
+            "type":"tool_use",
+            "part":{
+                "tool":"websearch",
+                "state":{
+                    "status":"error",
+                    "input":{"query":"  test query  "},
+                    "error":"Web search authentication failed (HTTP 401)"
+                }
+            }
+        })
+        .to_string();
+
+        let parsed = parse_opencode_events(
+            &format!("{stream}\n{}", json!({"type":"text","part":{"text":"No sources available."}})),
+            "model-free",
+            3,
+        )
+        .unwrap();
+
+        assert_eq!(parsed.queries, vec!["test query"]);
+        assert_eq!(parsed.search_attempts, 1);
+        assert_eq!(parsed.completed_search_calls, 0);
+        assert!(parsed.web_search_results.is_empty());
+        assert!(parsed.web_fetch_results.is_empty());
+        assert_eq!(
+            parsed.tool_errors,
+            vec!["websearch:error:unauthorized".to_string()]
+        );
+    }
+
+    #[test]
+    fn failed_webfetch_is_counted_but_does_not_become_page_evidence() {
+        let stream = [
+            json!({
+                "type":"tool_use",
+                "part":{
+                    "tool":"websearch",
+                    "state":{
+                        "status":"completed",
+                        "input":{"query":"test"},
+                        "output":"Example https://example.org/page"
+                    }
+                }
+            }),
+            json!({
+                "type":"tool_use",
+                "part":{
+                    "tool":"webfetch",
+                    "state":{
+                        "status":"error",
+                        "input":{"url":"https://example.org/page"},
+                        "error":"Request timed out"
+                    }
+                }
+            }),
+            json!({"type":"text","part":{"text":"The source could not be fetched."}})
+        ]
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+
+        let parsed = parse_opencode_events(&stream, "model-free", 3).unwrap();
+        assert_eq!(parsed.search_attempts, 1);
+        assert_eq!(parsed.completed_search_calls, 1);
+        assert_eq!(parsed.web_search_results.len(), 1);
+        assert_eq!(parsed.fetch_attempts, 1);
+        assert_eq!(parsed.completed_fetch_calls, 0);
+        assert!(parsed.web_fetch_results.is_empty());
+        assert_eq!(parsed.tool_errors, vec!["webfetch:error:timeout".to_string()]);
     }
 
     #[test]

@@ -423,13 +423,23 @@ pub fn cycle() -> Result<(), String> {
         report.rationale.join(" | "),
         report.alternative_explanations.join(" | ")
     );
+    let tool_telemetry = format!(
+        "بحث: محاولات={}، عمليات مكتملة={}، نتائج={}؛ جلب: محاولات={}، عمليات مكتملة={}، صفحات={}؛ أخطاء أدوات={:?}.",
+        report.search_attempts,
+        report.completed_search_calls,
+        report.search_result_count,
+        report.fetch_attempts,
+        report.completed_fetch_calls,
+        report.fetched_page_count,
+        report.tool_errors
+    );
     let provenance_note = if report.used_cloud {
         format!(
-            "استكشاف عبر مزود سحابي (رموز مدخلة={:?}، مخرجة={:?})؛ النتائج والأدلة محفوظة في الذاكرة الدلالية بمصادرها ودرجاتها.",
+            "استكشاف عبر مزود سحابي (رموز مدخلة={:?}، مخرجة={:?})؛ {tool_telemetry} الاقتباسات المقبولة محفوظة فقط عند التطابق الحرفي مع نص الصفحة.",
             report.input_tokens, report.output_tokens
         )
     } else {
-        "استكشاف محلي دون API؛ لا مصادر خارجية جُمعت ولا نتائج مختلقة.".to_string()
+        format!("استكشاف محلي دون API؛ لا مصادر خارجية جُمعت ولا نتائج مختلقة. {tool_telemetry}")
     };
     append_episode(&Episode {
         timestamp_unix: ts,

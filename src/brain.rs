@@ -13,6 +13,11 @@ pub struct ResearchResult {
     pub queries: Vec<String>,
     pub web_search_results: Vec<WebSearchResult>,
     pub web_fetch_results: Vec<WebFetchResult>,
+    pub search_attempts: u32,
+    pub completed_search_calls: u32,
+    pub fetch_attempts: u32,
+    pub completed_fetch_calls: u32,
+    pub tool_errors: Vec<String>,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub provider: String,
@@ -38,8 +43,7 @@ impl Brain {
         match Self::try_new()? {
             Some(brain) => Ok(brain),
             None => Err(
-                "❌ لا توجد بيانات اعتماد نموذج في البيئة (MD1_API_KEY أو MODEL_API_KEY أو ANTHROPIC_API_KEY). \
-                 لن يتم أي استدعاء سحابي؛ شغّل وضع الفحص المحلي أو أضف مفتاحًا صالحًا."
+                "لا توجد بيانات اعتماد OpenCode/OpenRouter في البيئة. لن يتم أي استدعاء سحابي؛ سيعمل النظام في وضع offline."
                     .to_string(),
             ),
         }
@@ -71,6 +75,11 @@ impl Brain {
             queries: response.queries,
             web_search_results: response.web_search_results,
             web_fetch_results: response.web_fetch_results,
+            search_attempts: response.search_attempts,
+            completed_search_calls: response.completed_search_calls,
+            fetch_attempts: response.fetch_attempts,
+            completed_fetch_calls: response.completed_fetch_calls,
+            tool_errors: response.tool_errors,
             input_tokens: response.input_tokens,
             output_tokens: response.output_tokens,
             provider: response.provider,

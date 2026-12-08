@@ -279,8 +279,13 @@ pub struct DiscoveryReport {
     pub question: String,
     pub hypothesis_claim: String,
     pub search_queries: Vec<String>,
+    pub search_attempts: u32,
+    pub completed_search_calls: u32,
     pub search_result_count: usize,
+    pub fetch_attempts: u32,
+    pub completed_fetch_calls: u32,
     pub fetched_page_count: usize,
+    pub tool_errors: Vec<String>,
     pub outcome: DiscoveryOutcome,
     pub rationale: Vec<String>,
     pub support_count: usize,
@@ -419,8 +424,13 @@ pub fn explore(
     let mut used_input_tokens: Option<u64> = None;
     let mut used_output_tokens: Option<u64> = None;
     let mut search_queries: Vec<String> = Vec::new();
+    let mut search_attempts = 0u32;
+    let mut completed_search_calls = 0u32;
     let mut search_result_count = 0usize;
+    let mut fetch_attempts = 0u32;
+    let mut completed_fetch_calls = 0u32;
     let mut fetched_page_count = 0usize;
+    let mut tool_errors = Vec::new();
     let (support, counter, alternatives, parsed_questions, used_cloud, search_backed) = match brain
     {
         Some(brain) if searches_cap > 0 => {
@@ -440,8 +450,13 @@ pub fn explore(
             used_input_tokens = result.input_tokens;
             used_output_tokens = result.output_tokens;
             search_queries = result.queries.clone();
+            search_attempts = result.search_attempts;
+            completed_search_calls = result.completed_search_calls;
             search_result_count = result.web_search_results.len();
+            fetch_attempts = result.fetch_attempts;
+            completed_fetch_calls = result.completed_fetch_calls;
             fetched_page_count = result.web_fetch_results.len();
+            tool_errors = result.tool_errors.clone();
             match extract_json_object(&result.answer) {
                 Some(parsed) => {
                     let support = retain_search_result_evidence(
@@ -571,8 +586,13 @@ pub fn explore(
         question,
         hypothesis_claim,
         search_queries,
+        search_attempts,
+        completed_search_calls,
         search_result_count,
+        fetch_attempts,
+        completed_fetch_calls,
         fetched_page_count,
+        tool_errors,
         outcome,
         rationale,
         support_count: support.len(),
