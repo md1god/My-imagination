@@ -5,6 +5,7 @@ mod discovery;
 mod engine;
 mod evaluation;
 mod evolution;
+mod experiment;
 mod gateway;
 mod global_workspace;
 mod identity;
@@ -37,6 +38,10 @@ Commands:
                          Gate a candidate scorecard against a baseline (exit 1 = rejected)
   evolve assess-discovery <base> <candidate>
                          Gate discovery-quality metrics against a baseline (exit 1 = rejected)
+  experiment preregister <id> <metric> <direction> <baseline-free-model> <candidate-free-model> <hypothesis>
+                         Register a randomized, read-only model comparison
+  experiment analyze <id>
+                         Analyze recorded experiment cycles using Fisher's exact test
   help                   Show this help
 
 Examples:
@@ -106,6 +111,39 @@ fn main() {
                 organism::run(n)
             }
             other => Err(format!("أمر organism غير معروف: {other}")),
+        },
+        "experiment" => match args.get(2).map(String::as_str) {
+            Some("preregister") => {
+                let values = args.get(3..8).unwrap_or_default();
+                let hypothesis = args.iter().skip(8).cloned().collect::<Vec<_>>().join(" ");
+                if values.len() != 5 || hypothesis.trim().is_empty() {
+                    Err("الاستخدام: experiment preregister <id> <metric> <higher|lower> <baseline-free-model> <candidate-free-model> <hypothesis>".into())
+                } else {
+                    match (
+                        experiment::ExperimentMetric::parse(&values[1]),
+                        experiment::ExpectedDirection::parse(&values[2]),
+                    ) {
+                        (Ok(metric), Ok(direction)) => experiment::preregister(
+                            &values[0],
+                            &hypothesis,
+                            metric,
+                            direction,
+                            &values[3],
+                            &values[4],
+                        )
+                        .and_then(|spec| {
+                            println!("{}", serde_json::to_string_pretty(&spec).map_err(|e| e.to_string())?);
+                            Ok(())
+                        }),
+                        (Err(error), _) | (_, Err(error)) => Err(error),
+                    }
+                }
+            }
+            Some("analyze") => match args.get(3) {
+                Some(id) => experiment::analyze(id).map(|result| experiment::print_result(&result)),
+                None => Err("الاستخدام: experiment analyze <id>".into()),
+            },
+            _ => Err("أمر experiment غير معروف. الاستخدام: experiment preregister|analyze ...".into()),
         },
         "evolve" => match args.get(2).map(String::as_str) {
             Some("assess") => {

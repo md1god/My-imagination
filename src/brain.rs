@@ -35,7 +35,14 @@ impl Brain {
     /// - `Ok(None)`: no key configured -> caller must use offline mode.
     /// - `Err(_)`: configuration is present but invalid (e.g. unknown provider).
     pub fn try_new() -> Result<Option<Self>, String> {
-        Ok(ModelGateway::from_env()?.map(|gateway| Self { gateway }))
+        Self::try_new_with_model_override(None)
+    }
+
+    pub fn try_new_with_model_override(
+        model_override: Option<&str>,
+    ) -> Result<Option<Self>, String> {
+        Ok(ModelGateway::from_env_with_model_override(model_override)?
+            .map(|gateway| Self { gateway }))
     }
 
     /// Legacy strict constructor: fails clearly when no key is configured.

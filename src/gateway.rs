@@ -57,7 +57,23 @@ pub struct GatewayConfig {
 
 impl GatewayConfig {
     pub fn from_env() -> Result<Option<Self>, String> {
-        Self::from_lookup(|key| std::env::var(key).ok())
+        Self::from_env_with_model_override(None)
+    }
+
+    /// Overrides only the selected model for a single gateway instance.
+    /// Used by preregistered experiments without mutating process environment.
+    pub fn from_env_with_model_override(
+        model_override: Option<&str>,
+    ) -> Result<Option<Self>, String> {
+        Self::from_lookup(|key| {
+            if key == "MD1_MODEL" {
+                model_override
+                    .map(str::to_owned)
+                    .or_else(|| std::env::var(key).ok())
+            } else {
+                std::env::var(key).ok()
+            }
+        })
     }
 
     pub fn from_lookup<F>(get: F) -> Result<Option<Self>, String>
@@ -238,7 +254,14 @@ pub struct ModelGateway {
 
 impl ModelGateway {
     pub fn from_env() -> Result<Option<Self>, String> {
-        Ok(GatewayConfig::from_env()?.map(|config| Self { config }))
+        Self::from_env_with_model_override(None)
+    }
+
+    pub fn from_env_with_model_override(
+        model_override: Option<&str>,
+    ) -> Result<Option<Self>, String> {
+        Ok(GatewayConfig::from_env_with_model_override(model_override)?
+            .map(|config| Self { config }))
     }
 
     pub fn from_config(config: GatewayConfig) -> Self {

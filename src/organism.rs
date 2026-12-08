@@ -419,7 +419,12 @@ pub fn cycle() -> Result<(), String> {
     // Cloud is used only when credentials exist AND the budget allows it.
     // Invalid configuration (e.g. unknown provider) still fails loudly.
     let budget = RunBudget::from_env();
-    let configured = Brain::try_new()?;
+    let experiment_assignment = crate::experiment::assignment_from_env()?;
+    let configured = Brain::try_new_with_model_override(
+        experiment_assignment
+            .as_ref()
+            .and_then(|assignment| assignment.model_override.as_deref()),
+    )?;
     let brain = match configured {
         Some(brain) if budget.cloud_allowed(state.day_tokens_used) => Some(brain),
         Some(_) => {
@@ -465,6 +470,18 @@ pub fn cycle() -> Result<(), String> {
         input_tokens: report.input_tokens.unwrap_or_default(),
         output_tokens: report.output_tokens.unwrap_or_default(),
         outcome: report.outcome.label().to_string(),
+        experiment_id: experiment_assignment
+            .as_ref()
+            .map(|assignment| assignment.id.clone())
+            .unwrap_or_default(),
+        experiment_group: experiment_assignment
+            .as_ref()
+            .map(|assignment| assignment.group.clone())
+            .unwrap_or_default(),
+        model_id: experiment_assignment
+            .as_ref()
+            .and_then(|assignment| assignment.model_override.clone())
+            .unwrap_or_default(),
     })?;
     self_model.save_atomic(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH)?;
 
@@ -489,13 +506,25 @@ pub fn cycle() -> Result<(), String> {
     } else {
         "offline-discovery"
     };
+    let experiment_note = experiment_assignment
+        .as_ref()
+        .map(|assignment| {
+            format!(
+                "\nExperiment: id={} group={} model={}",
+                assignment.id,
+                assignment.group,
+                assignment.model_override.as_deref().unwrap_or("unspecified")
+            )
+        })
+        .unwrap_or_default();
     let observation = format!(
-        "سؤال: {}\nفرضية: {}\nنتيجة: {}\nتعليل: {}\nتفسيرات بديلة: {}",
+        "سؤال: {}\nفرضية: {}\nنتيجة: {}\nتعليل: {}\nتفسيرات بديلة: {}{}",
         report.question,
         report.hypothesis_claim,
         report.outcome.label(),
         report.rationale.join(" | "),
-        report.alternative_explanations.join(" | ")
+        report.alternative_explanations.join(" | "),
+        experiment_note
     );
     let tool_telemetry = format!(
         "بحث: محاولات={}، عمليات مكتملة={}، نتائج={}؛ جلب: محاولات={}، عمليات مكتملة={}، صفحات={}؛ أخطاء أدوات={:?}.",

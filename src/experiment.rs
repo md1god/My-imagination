@@ -1,0 +1,477 @@
+//! Preregistered, randomized experiments over real research cycles.
+//!
+//! Assigns each cloud cycle to a baseline or candidate free model, preserves
+//! the assignment in the performance self-model, and analyzes binary outcomes
+//! using a two-sided Fisher exact test. It never modifies source code or model
+//! weights. Small samples are reported as inconclusive.
+
+use crate::self_model::{CycleMetrics, PerformanceSelfModel};
+use rand::random;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+const ROOT: &str = "organism/experiments";
+const SELF_MODEL_PATH: &str = "organism/self_model.json";
+const SELF_MODEL_BAK_PATH: &str = "organism/self_model.json.bak";
+const DEFAULT_ALPHA: f64 = 0.05;
+const MIN_SAMPLES_PER_GROUP: u32 = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExperimentMetric {
+    SearchResults,
+    FetchedPages,
+    AcceptedQuotes,
+}
+
+impl ExperimentMetric {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "search" | "search_results" => Ok(Self::SearchResults),
+            "fetch" | "fetched_pages" => Ok(Self::FetchedPages),
+            "quote" | "accepted_quotes" => Ok(Self::AcceptedQuotes),
+            other => Err(format!("مقياس تجربة غير مدعوم: {other}")),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SearchResults => "search_results",
+            Self::FetchedPages => "fetched_pages",
+            Self::AcceptedQuotes => "accepted_quotes",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpectedDirection {
+    Higher,
+    Lower,
+}
+
+impl ExpectedDirection {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "higher" => Ok(Self::Higher),
+            "lower" => Ok(Self::Lower),
+            other => Err(format!("اتجاه تجربة غير مدعوم: {other}")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExperimentSpec {
+    pub id: String,
+    pub hypothesis: String,
+    pub metric: ExperimentMetric,
+    pub expected_direction: ExpectedDirection,
+    pub baseline_model: String,
+    pub candidate_model: String,
+    pub alpha: f64,
+    pub min_samples_per_group: u32,
+    pub registered_at_unix: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExperimentAssignment {
+    pub id: String,
+    pub group: String,
+    pub model_override: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct GroupResult {
+    pub samples: u32,
+    pub successes: u32,
+    pub failures: u32,
+    pub success_rate: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExperimentVerdict {
+    Supported,
+    Refuted,
+    Inconclusive,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExperimentResult {
+    pub experiment_id: String,
+    pub metric: ExperimentMetric,
+    pub baseline: GroupResult,
+    pub candidate: GroupResult,
+    pub effect_candidate_minus_baseline: Option<f64>,
+    pub p_value_two_sided: Option<f64>,
+    pub alpha: f64,
+    pub verdict: ExperimentVerdict,
+    pub note: String,
+}
+
+pub fn preregister(
+    id: &str,
+    hypothesis: &str,
+    metric: ExperimentMetric,
+    direction: ExpectedDirection,
+    baseline_model: &str,
+    candidate_model: &str,
+) -> Result<ExperimentSpec, String> {
+    validate_id(id)?;
+    if hypothesis.trim().is_empty() || hypothesis.chars().count() > 2_000 {
+        return Err("يجب أن تكون الفرضية بين حرف واحد و2000 حرف.".into());
+    }
+    validate_free_model_id(baseline_model)?;
+    validate_free_model_id(candidate_model)?;
+    if baseline_model == candidate_model {
+        return Err("يجب أن يختلف نموذج baseline عن candidate.".into());
+    }
+
+    let spec = ExperimentSpec {
+        id: id.to_string(),
+        hypothesis: hypothesis.trim().to_string(),
+        metric,
+        expected_direction: direction,
+        baseline_model: baseline_model.to_string(),
+        candidate_model: candidate_model.to_string(),
+        alpha: DEFAULT_ALPHA,
+        min_samples_per_group: MIN_SAMPLES_PER_GROUP,
+        registered_at_unix: unix_now(),
+    };
+    fs::create_dir_all(ROOT).map_err(|error| error.to_string())?;
+    let path = spec_path(id)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|error| format!("تعذر تسجيل التجربة دون استبدال تسجيل سابق: {error}"))?;
+    serde_json::to_writer_pretty(&mut file, &spec).map_err(|error| error.to_string())?;
+    file.write_all(b"\n").map_err(|error| error.to_string())?;
+    file.sync_all().map_err(|error| error.to_string())?;
+    Ok(spec)
+}
+
+pub fn assignment_from_env() -> Result<Option<ExperimentAssignment>, String> {
+    let id = std::env::var("MD1_EXPERIMENT_ID").unwrap_or_default();
+    let requested_group = std::env::var("MD1_EXPERIMENT_GROUP").unwrap_or_default();
+    if id.trim().is_empty() && requested_group.trim().is_empty() {
+        return Ok(None);
+    }
+    if id.trim().is_empty() {
+        return Err("MD1_EXPERIMENT_GROUP لا يعمل دون MD1_EXPERIMENT_ID.".into());
+    }
+    validate_id(&id)?;
+    let spec = read_spec(&id)?;
+
+    let provider = std::env::var("MD1_PROVIDER").unwrap_or_default();
+    if !provider.is_empty() && provider != "opencode-cli" && provider != "opencode" {
+        return Err("التجارب تتطلب MD1_PROVIDER=opencode-cli كي تبقى أدوات البحث والجلب موثقة.".into());
+    }
+
+    let group = match requested_group.trim().to_ascii_lowercase().as_str() {
+        "" | "random" => {
+            if random::<bool>() {
+                "candidate"
+            } else {
+                "baseline"
+            }
+        }
+        "baseline" => "baseline",
+        "candidate" => "candidate",
+        other => return Err(format!("مجموعة تجربة غير صالحة: {other}")),
+    };
+    let model_override = match group {
+        "baseline" => spec.baseline_model,
+        "candidate" => spec.candidate_model,
+        _ => unreachable!(),
+    };
+    Ok(Some(ExperimentAssignment {
+        id,
+        group: group.to_string(),
+        model_override: Some(model_override),
+    }))
+}
+
+pub fn analyze(id: &str) -> Result<ExperimentResult, String> {
+    validate_id(id)?;
+    let spec = read_spec(id)?;
+    let model = PerformanceSelfModel::load_recovering(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH)?;
+    let baseline = collect_group(
+        &model.recent,
+        &spec,
+        "baseline",
+        &spec.baseline_model,
+    );
+    let candidate = collect_group(
+        &model.recent,
+        &spec,
+        "candidate",
+        &spec.candidate_model,
+    );
+    let effect = match (baseline.success_rate, candidate.success_rate) {
+        (Some(base), Some(treatment)) => Some(treatment - base),
+        _ => None,
+    };
+
+    let enough_samples = baseline.samples >= spec.min_samples_per_group
+        && candidate.samples >= spec.min_samples_per_group;
+    let p_value = if enough_samples {
+        Some(fisher_exact_two_sided(
+            baseline.successes as u64,
+            baseline.failures as u64,
+            candidate.successes as u64,
+            candidate.failures as u64,
+        ))
+    } else {
+        None
+    };
+
+    let verdict = match (p_value, effect) {
+        (Some(p), Some(delta)) if p <= spec.alpha => match spec.expected_direction {
+            ExpectedDirection::Higher if delta > 0.0 => ExperimentVerdict::Supported,
+            ExpectedDirection::Lower if delta < 0.0 => ExperimentVerdict::Supported,
+            _ => ExperimentVerdict::Refuted,
+        },
+        _ => ExperimentVerdict::Inconclusive,
+    };
+    let note = if !enough_samples {
+        format!(
+            "عينة غير كافية: baseline={} candidate={}؛ الحد الأدنى لكل مجموعة={}. لا يوجد استنتاج.",
+            baseline.samples, candidate.samples, spec.min_samples_per_group
+        )
+    } else if verdict == ExperimentVerdict::Inconclusive {
+        "لم يصل الاختبار الدقيق إلى مستوى الدلالة المحدد؛ النتيجة غير حاسمة.".into()
+    } else {
+        "مقارنة دورات تشغيل موزعة عشوائيًا. لا تثبت وحدها السببية خارج ظروف هذه التجربة.".into()
+    };
+
+    let result = ExperimentResult {
+        experiment_id: id.to_string(),
+        metric: spec.metric,
+        baseline,
+        candidate,
+        effect_candidate_minus_baseline: effect,
+        p_value_two_sided: p_value,
+        alpha: spec.alpha,
+        verdict,
+        note,
+    };
+    append_result(id, &result)?;
+    Ok(result)
+}
+
+fn collect_group(
+    cycles: &[CycleMetrics],
+    spec: &ExperimentSpec,
+    group: &str,
+    expected_model: &str,
+) -> GroupResult {
+    let mut result = GroupResult::default();
+    for cycle in cycles.iter().filter(|cycle| {
+        cycle.used_cloud
+            && cycle.experiment_id == spec.id
+            && cycle.experiment_group == group
+            && cycle.model_id == expected_model
+    }) {
+        let success = match spec.metric {
+            ExperimentMetric::SearchResults => cycle.search_results > 0,
+            ExperimentMetric::FetchedPages => cycle.fetched_pages > 0,
+            ExperimentMetric::AcceptedQuotes => cycle.accepted_quotes > 0,
+        };
+        result.samples = result.samples.saturating_add(1);
+        if success {
+            result.successes = result.successes.saturating_add(1);
+        } else {
+            result.failures = result.failures.saturating_add(1);
+        }
+    }
+    result.success_rate = (result.samples > 0)
+        .then(|| result.successes as f64 / result.samples as f64);
+    result
+}
+
+fn append_result(id: &str, result: &ExperimentResult) -> Result<(), String> {
+    let path = results_path(id)?;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|error| error.to_string())?;
+    serde_json::to_writer(&mut file, result).map_err(|error| error.to_string())?;
+    writeln!(file).map_err(|error| error.to_string())?;
+    file.sync_all().map_err(|error| error.to_string())
+}
+
+fn read_spec(id: &str) -> Result<ExperimentSpec, String> {
+    let path = spec_path(id)?;
+    let raw = fs::read_to_string(&path)
+        .map_err(|error| format!("التجربة {id} غير مسجلة مسبقًا: {error}"))?;
+    let spec: ExperimentSpec = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+    if spec.id != id {
+        return Err("معرّف التجربة داخل الملف لا يطابق اسم الملف.".into());
+    }
+    Ok(spec)
+}
+
+fn spec_path(id: &str) -> Result<PathBuf, String> {
+    validate_id(id)?;
+    Ok(Path::new(ROOT).join(format!("{id}.json")))
+}
+
+fn results_path(id: &str) -> Result<PathBuf, String> {
+    validate_id(id)?;
+    let directory = Path::new(ROOT);
+    fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    Ok(directory.join(format!("{id}-results.jsonl")))
+}
+
+fn validate_id(id: &str) -> Result<(), String> {
+    if id.is_empty()
+        || id.len() > 48
+        || !id
+            .chars()
+            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_' || character == '-')
+    {
+        return Err("معرّف التجربة يجب أن يحتوي فقط على a-z و0-9 و_ و- وبحد أقصى 48 حرفًا.".into());
+    }
+    Ok(())
+}
+
+fn validate_free_model_id(model: &str) -> Result<(), String> {
+    let openrouter_free = model.starts_with("openrouter/") && model.ends_with(":free");
+    let opencode_free = model.starts_with("opencode/") && model.ends_with("-free");
+    if !openrouter_free && !opencode_free {
+        return Err(format!(
+            "نموذج التجربة يجب أن يكون محددًا بوضوح كنسخة مجانية (:free أو -free): {model}"
+        ));
+    }
+    Ok(())
+}
+
+fn fisher_exact_two_sided(a: u64, b: u64, c: u64, d: u64) -> f64 {
+    let row_one = a + b;
+    let row_two = c + d;
+    let successes = a + c;
+    let total = row_one + row_two;
+    if total == 0 {
+        return 1.0;
+    }
+    let observed = hypergeometric_probability(a, row_one, row_two, successes);
+    let minimum = successes.saturating_sub(row_two);
+    let maximum = row_one.min(successes);
+    let mut probability = 0.0;
+    for value in minimum..=maximum {
+        let current = hypergeometric_probability(value, row_one, row_two, successes);
+        if current <= observed + 1e-12 {
+            probability += current;
+        }
+    }
+    probability.clamp(0.0, 1.0)
+}
+
+fn hypergeometric_probability(x: u64, row_one: u64, row_two: u64, successes: u64) -> f64 {
+    let total = row_one + row_two;
+    if x > row_one || successes < x || successes - x > row_two {
+        return 0.0;
+    }
+    (log_choose(row_one, x) + log_choose(row_two, successes - x) - log_choose(total, successes))
+        .exp()
+}
+
+fn log_choose(n: u64, k: u64) -> f64 {
+    log_factorial(n) - log_factorial(k) - log_factorial(n - k)
+}
+
+fn log_factorial(n: u64) -> f64 {
+    (2..=n).map(|value| (value as f64).ln()).sum()
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+pub fn print_result(result: &ExperimentResult) {
+    println!(
+        "experiment={} metric={} verdict={:?} baseline={:?} candidate={:?} effect={:?} p_two_sided={:?} alpha={:.3}",
+        result.experiment_id,
+        result.metric.label(),
+        result.verdict,
+        result.baseline.success_rate,
+        result.candidate.success_rate,
+        result.effect_candidate_minus_baseline,
+        result.p_value_two_sided,
+        result.alpha
+    );
+    println!("{}", result.note);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preregistration_rejects_path_traversal_and_non_free_models() {
+        assert!(validate_id("../secret").is_err());
+        assert!(validate_id("normal-01").is_ok());
+        assert!(validate_free_model_id("openrouter/vendor/model:free").is_ok());
+        assert!(validate_free_model_id("openrouter/vendor/model").is_err());
+        assert!(validate_free_model_id("opencode/model-free").is_ok());
+    }
+
+    #[test]
+    fn fisher_exact_is_bounded_and_symmetric() {
+        let p = fisher_exact_two_sided(8, 2, 1, 9);
+        let reverse = fisher_exact_two_sided(1, 9, 8, 2);
+        assert!((0.0..=1.0).contains(&p));
+        assert!((p - reverse).abs() < 1e-10);
+        assert!(p < 0.05);
+    }
+
+    #[test]
+    fn low_sample_experiment_is_inconclusive() {
+        let spec = ExperimentSpec {
+            id: "test".into(),
+            hypothesis: "model b improves search".into(),
+            metric: ExperimentMetric::SearchResults,
+            expected_direction: ExpectedDirection::Higher,
+            baseline_model: "openrouter/a:free".into(),
+            candidate_model: "openrouter/b:free".into(),
+            alpha: 0.05,
+            min_samples_per_group: 5,
+            registered_at_unix: 1,
+        };
+        let samples = vec![
+            CycleMetrics {
+                cycle: 1,
+                used_cloud: true,
+                search_attempts: 1,
+                completed_search_calls: 1,
+                search_results: 1,
+                fetch_attempts: 0,
+                completed_fetch_calls: 0,
+                fetched_pages: 0,
+                accepted_quotes: 0,
+                tool_errors: vec![],
+                input_tokens: 1,
+                output_tokens: 1,
+                outcome: "unverified".into(),
+                experiment_id: "test".into(),
+                experiment_group: "baseline".into(),
+                model_id: "openrouter/a:free".into(),
+            }
+        ];
+        let baseline = collect_group(&samples, &spec, "baseline", "openrouter/a:free");
+        let candidate = collect_group(&samples, &spec, "candidate", "openrouter/b:free");
+        assert_eq!(baseline.samples, 1);
+        assert_eq!(candidate.samples, 0);
+        assert_eq!(baseline.success_rate, Some(1.0));
+        assert_eq!(candidate.success_rate, None);
+    }
+}

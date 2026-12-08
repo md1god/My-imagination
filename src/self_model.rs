@@ -30,6 +30,12 @@ pub struct CycleMetrics {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub outcome: String,
+    #[serde(default)]
+    pub experiment_id: String,
+    #[serde(default)]
+    pub experiment_group: String,
+    #[serde(default)]
+    pub model_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -296,6 +302,9 @@ mod tests {
             input_tokens: 100,
             output_tokens: 40,
             outcome: "partially_supported".into(),
+            experiment_id: String::new(),
+            experiment_group: String::new(),
+            model_id: String::new(),
         }
     }
 
