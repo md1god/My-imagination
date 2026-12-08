@@ -143,3 +143,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 - [x] Add one bounded extraction-only recovery call for malformed primary JSON, using only already-fetched page text and the same strict provenance validator; no new web searches or fetches are permitted in the fallback.
 - [ ] Verify fallback recovery produces parsed exact quotations and that two independent verifiers can assess them before any state persistence.
+
+
+- [x] Make the automation workflow fail closed on provider errors while still validating a complete offline-discovery state; do not skip validation or persist partial state after a 429/timeout.
+- [ ] Resume live inference after the OpenRouter free-tier reset; confirm accepted quotations and dual-model semantic verification before any sourced knowledge is persisted.
