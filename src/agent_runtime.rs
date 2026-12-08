@@ -54,12 +54,16 @@ fn prompt_for(agent: &Agent, goal: &str) -> String {
     )
 }
 
-fn completed_agent_ids(path: &Path, goal: &str) -> Result<HashSet<u16>, String> {
+fn agent_progress(
+    path: &Path,
+    goal: &str,
+) -> Result<(HashSet<u16>, HashSet<u16>), String> {
     if !path.exists() {
-        return Ok(HashSet::new());
+        return Ok((HashSet::new(), HashSet::new()));
     }
     let file = fs::File::open(path).map_err(|error| error.to_string())?;
     let mut completed = HashSet::new();
+    let mut attempted = HashSet::new();
     for (index, line) in BufReader::new(file).lines().enumerate() {
         let line = line.map_err(|error| error.to_string())?;
         if line.trim().is_empty() {
@@ -67,23 +71,32 @@ fn completed_agent_ids(path: &Path, goal: &str) -> Result<HashSet<u16>, String> 
         }
         let record: AgentRunRecord = serde_json::from_str(&line)
             .map_err(|error| format!("invalid agent run record at line {}: {error}", index + 1))?;
-        if record.goal == goal && record.status == "ok" {
-            completed.insert(record.agent_id);
+        if record.goal == goal {
+            attempted.insert(record.agent_id);
+            if record.status == "ok" {
+                completed.insert(record.agent_id);
+            }
         }
     }
-    Ok(completed)
+    Ok((completed, attempted))
 }
 
 fn select_pending_agents(
     agents: Vec<Agent>,
     completed: &HashSet<u16>,
+    attempted: &HashSet<u16>,
     batch_size: usize,
 ) -> Vec<Agent> {
-    agents
+    let mut pending: Vec<Agent> = agents
         .into_iter()
         .filter(|agent| !completed.contains(&agent.id))
-        .take(batch_size)
-        .collect()
+        .collect();
+    // Give every registered agent one first attempt before spending later
+    // batches retrying failures from earlier IDs. This prevents starvation
+    // when a provider quota outage affects the first batch repeatedly.
+    pending.sort_by_key(|agent| (attempted.contains(&agent.id), agent.id));
+    pending.truncate(batch_size);
+    pending
 }
 
 fn write_record(path: &Path, record: &AgentRunRecord) -> Result<(), String> {
@@ -363,8 +376,13 @@ pub fn run_agents_with_token(
     let all = all_agents();
     let total_registered_agents = all.len();
     let out_path = Path::new("organism/agent_runs.jsonl");
-    let completed_before = completed_agent_ids(out_path, goal)?;
-    let agents = select_pending_agents(all, &completed_before, max_agents);
+    let (completed_before, attempted_before) = agent_progress(out_path, goal)?;
+    let agents = select_pending_agents(
+        all,
+        &completed_before,
+        &attempted_before,
+        max_agents,
+    );
     let scheduled_agents = agents.len();
     let brain = if scheduled_agents > 0 {
         Arc::new(Brain::try_new_with_model_override(model_override)?)
@@ -546,17 +564,29 @@ mod tests {
     }
 
     #[test]
-    fn resumable_queue_skips_only_successful_agents_for_the_same_goal() {
+    fn resumable_queue_prioritizes_never_attempted_agents_before_retries() {
         let agents = all_agents();
-        let completed: HashSet<u16> = (1..=20).collect();
-        let pending = select_pending_agents(agents, &completed, 20);
+        let completed: HashSet<u16> = HashSet::new();
+        let attempted: HashSet<u16> = (1..=20).collect();
+        let pending = select_pending_agents(agents, &completed, &attempted, 20);
         assert_eq!(pending.len(), 20);
         assert_eq!(pending.first().map(|agent| agent.id), Some(21));
         assert_eq!(pending.last().map(|agent| agent.id), Some(40));
     }
 
     #[test]
-    fn completed_agent_ids_are_loaded_from_the_persistent_jsonl_ledger() {
+    fn resumable_queue_retries_failures_after_every_agent_has_been_attempted() {
+        let agents = all_agents();
+        let completed: HashSet<u16> = (21..=99).collect();
+        let attempted: HashSet<u16> = (1..=99).collect();
+        let pending = select_pending_agents(agents, &completed, &attempted, 20);
+        assert_eq!(pending.len(), 20);
+        assert_eq!(pending.first().map(|agent| agent.id), Some(1));
+        assert_eq!(pending.last().map(|agent| agent.id), Some(20));
+    }
+
+    #[test]
+    fn agent_progress_is_loaded_from_the_persistent_jsonl_ledger() {
         let path = std::env::temp_dir().join(format!(
             "my-imagination-agent-runs-{}-{}.jsonl",
             std::process::id(),
@@ -576,10 +606,12 @@ mod tests {
         ]
         .join("\n");
         fs::write(&path, content + "\n").unwrap();
-        let completed = completed_agent_ids(&path, "goal-a").unwrap();
+        let (completed, attempted) = agent_progress(&path, "goal-a").unwrap();
         assert!(completed.contains(&agents[0].id));
+        assert!(attempted.contains(&agents[0].id));
         assert!(!completed.contains(&agents[1].id));
-        assert!(!completed.contains(&agents[2].id));
+        assert!(attempted.contains(&agents[1].id));
+        assert!(!attempted.contains(&agents[2].id));
         fs::remove_file(path).unwrap();
     }
 
