@@ -292,11 +292,8 @@ pub struct DiscoveryReport {
     pub rationale: Vec<String>,
     pub support_count: usize,
     pub counter_count: usize,
-    #[serde(default)]
     pub verified_sources: usize,
-    #[serde(default)]
     pub independent_publishers: usize,
-    #[serde(default)]
     pub claim_supported_quotes: usize,
     pub confidence: f64,
     pub new_questions: Vec<String>,
