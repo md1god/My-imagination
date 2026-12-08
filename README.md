@@ -289,3 +289,8 @@ The LLM worker JSON gate now validates field types and content, not just key pre
 ## Fair resumable worker scheduling — 2026-12-08
 
 The 99-agent queue now tracks both attempted and successful IDs per exact goal. Every not-yet-attempted agent is scheduled before retrying earlier failures. Once all 99 have had a first attempt, unsuccessful agents become eligible for retries. This prevents a persistent provider outage affecting the first batch from starving agents 21–99 indefinitely. Regression tests cover first-attempt fairness, retry-after-first-pass, and goal-scoped ledger recovery.
+
+
+## CI verification — worker queue and schema gates
+
+Rust CI run #206 on the worker-queue fairness change passed formatting, dependency checking, and the locked test suite (109 passed, 0 failed). The run validates the code commit `cb77a4890f5508c5b2765840b9e10410a2bd5354`; the later main commits in this phase only update documentation.
