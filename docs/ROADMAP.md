@@ -165,3 +165,8 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 
 - [x] Remove push-triggered research runs; retain daily post-reset schedule and explicit manual dispatch so code/documentation commits do not consume model quota.
+
+
+- [x] Pass Rust CI #168: formatting check and 107 locked tests.
+- [x] Confirm MD-automation run #34 can validate and persist a truthful offline-discovery cycle when the provider is rate-limited.
+- [ ] Execute the first live 20-worker LLM batch after quota reset; verify `agent_runs.jsonl` checkpointing and cumulative progress to 99.
