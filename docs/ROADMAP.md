@@ -239,7 +239,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Run `cargo fmt --all --check` and `cargo test --locked` after rebasing onto upstream main: formatting passed and 112 tests passed, 0 failed.
 - [x] Verify GitHub Rust CI run #218 succeeded for the pushed code (`5c9c23671805af015c597f751536967b0de2f5b2`).
 - [x] Verify final documentation commit `02aab9ffcbd7f965c5219a810aecba945c5c3146` on Rust CI run #219.
-- [ ] Add temporal/provenance quality weighting only after an explicit scoring contract and ranking tests; do not treat a URL token match as evidence that its source is reliable.
+- [x] Add temporal/provenance quality weighting with an explicit scoring contract and ranking tests: `relevant()` scores `3*claim_overlap + rest_overlap + (1 if sourced)`, ties break by `updated_at` desc then id; the sourced bonus marks provenance presence only and never source reliability.
 - [ ] Evaluate multilingual and adversarial retrieval on a held-out dataset before describing retrieval quality as validated.
 
 

@@ -429,9 +429,14 @@ impl SemanticMemory {
         scored.into_iter().map(|(id, _)| id).collect()
     }
 
-    /// Lexical retrieval: records ranked by token overlap with the query
-    /// (claims weighted highest), including evidence and source provenance,
-    /// newest first as a tie-breaker. This is not semantic entailment.
+    /// Lexical retrieval with an explicit scoring contract:
+    /// `score = 3 * claim_token_overlap + 1 * rest_token_overlap
+    ///        + 1 if the record has a source`.
+    /// Rest tokens cover evidence, open questions, and source/publisher
+    /// labels/URLs. Ties break by `updated_at` descending (newest first),
+    /// then record id ascending. The +1 sourced bonus marks provenance
+    /// *presence* only; it is not a reliability judgment and a URL match
+    /// never makes a source trustworthy. This is not semantic entailment.
     pub fn relevant(&self, query: &str, limit: usize) -> Vec<&KnowledgeRecord> {
         let query_tokens = token_set(query);
         if query_tokens.is_empty() {
@@ -454,7 +459,8 @@ impl SemanticMemory {
                         .unwrap_or(&record.source_url)
                 ));
                 let score = query_tokens.intersection(&claim_tokens).count() * 3
-                    + query_tokens.intersection(&rest_tokens).count();
+                    + query_tokens.intersection(&rest_tokens).count()
+                    + usize::from(record.has_source());
                 (record, score)
             })
             .filter(|(_, score)| *score > 0)
@@ -892,6 +898,65 @@ mod tests {
         assert!(
             partial > 0.0 && partial < 1.0,
             "partial overlap must land strictly between bounds, got {partial}"
+        );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn sourced_record_outranks_unsourced_at_equal_lexical_overlap() {
+        // Scoring contract: equal lexical overlap, sourced +1 bonus wins
+        // even against a newer unsourced record (bonus is checked before
+        // the updated_at tie-breaker).
+        let path = temp_path("rank-sourced");
+        let mut memory = SemanticMemory::load(&path).unwrap();
+        memory
+            .upsert(
+                KnowledgeDraft::new(KnowledgeKind::Fact, "probes orbit alpha"),
+                200,
+            )
+            .unwrap();
+        let mut sourced = KnowledgeDraft::sourced(
+            KnowledgeKind::Fact,
+            "probes orbit beta",
+            "Example",
+            "https://example.org/beta",
+        );
+        sourced.evidence = vec!["quoted evidence".into()];
+        memory.upsert(sourced, 100).unwrap();
+
+        let hits = memory.relevant("probes orbit", 5);
+        assert_eq!(hits.len(), 2);
+        assert!(
+            hits[0].claim.contains("beta"),
+            "sourced record must rank first: {:?}",
+            hits[0].claim
+        );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn newer_record_wins_equal_score_tie() {
+        let path = temp_path("rank-newer");
+        let mut memory = SemanticMemory::load(&path).unwrap();
+        memory
+            .upsert(
+                KnowledgeDraft::new(KnowledgeKind::Fact, "probes orbit alpha"),
+                100,
+            )
+            .unwrap();
+        memory
+            .upsert(
+                KnowledgeDraft::new(KnowledgeKind::Fact, "probes orbit gamma"),
+                200,
+            )
+            .unwrap();
+
+        let hits = memory.relevant("probes orbit", 5);
+        assert_eq!(hits.len(), 2);
+        assert!(
+            hits[0].claim.contains("gamma"),
+            "newest must win the tie: {:?}",
+            hits[0].claim
         );
         cleanup(&path);
     }
