@@ -73,7 +73,9 @@ pub fn verify_claim(
         warnings.push("استقلال ناشرين غير كافٍ للتحقق متعدد المصادر".into());
     }
     if distinct_model_count < 2 {
-        warnings.push("يلزم نموذجان مختلفان على الأقل؛ تكرار أحكام النموذج نفسه لا يصنع تحققًا مستقلًا".into());
+        warnings.push(
+            "يلزم نموذجان مختلفان على الأقل؛ تكرار أحكام النموذج نفسه لا يصنع تحققًا مستقلًا".into(),
+        );
     }
     if contradiction_count > 0 && entailment_count > 0 {
         warnings.push("تعارض صريح بين أحكام النماذج أو الأدلة؛ حُفظ ولم يُسوَّ بالإجماع".into());
@@ -185,7 +187,10 @@ mod tests {
         assert_eq!(result.entailment_count, 2);
         assert_eq!(result.distinct_model_count, 1);
         assert_eq!(result.status, "insufficient-evidence");
-        assert!(result.warnings.iter().any(|w| w.contains("نموذجان مختلفان")));
+        assert!(result
+            .warnings
+            .iter()
+            .any(|w| w.contains("نموذجان مختلفان")));
     }
 
     #[test]
