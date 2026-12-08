@@ -147,6 +147,16 @@ fn main() {
                     bench.brier,
                     bench.prediction_skill
                 );
+                let count = |verdict: &str| bench.indicators.iter().filter(|indicator| indicator.verdict == verdict).count();
+                println!(
+                    "indicators: pass={} fail={} undefined={} (each with its theory and declared expectation in the JSON)",
+                    count("pass"),
+                    count("fail"),
+                    count("undefined")
+                );
+                for indicator in bench.indicators.iter().filter(|indicator| indicator.verdict == "fail") {
+                    println!("indicator FAILED: {} [{}] observed={}", indicator.name, indicator.theory, indicator.observed);
+                }
                 println!("log: organism/functional_benchmark.json (functional indicators only; not evidence of consciousness)");
             }),
             "cycle" => organism::cycle(),

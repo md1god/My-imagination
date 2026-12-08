@@ -23,6 +23,27 @@ const KNOWLEDGE_BAK_PATH: &str = "organism/knowledge.jsonl.bak";
 const PREDICTIONS_PATH: &str = "organism/predictions.jsonl";
 const BENCHMARK_PATH: &str = "organism/functional_benchmark.json";
 
+/// One preregistered-style indicator: the theory it is inspired by, the
+/// expectation declared before measurement, what was observed, and an
+/// explicit verdict. `undefined` means the data needed to judge is absent;
+/// it is never silently reported as a pass.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Indicator {
+    pub theory: String,
+    pub name: String,
+    pub expected: String,
+    pub observed: String,
+    pub verdict: String,
+}
+
+fn verdict(ok: Option<bool>) -> &'static str {
+    match ok {
+        Some(true) => "pass",
+        Some(false) => "fail",
+        None => "undefined",
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionalBenchmark {
     pub generated_at_unix: u64,
@@ -48,6 +69,9 @@ pub struct FunctionalBenchmark {
     pub holdout_test_samples: usize,
     pub holdout_test_brier: Option<f64>,
     pub holdout_test_skill: Option<f64>,
+    /// Declared expectations with observed values and explicit verdicts.
+    #[serde(default)]
+    pub indicators: Vec<Indicator>,
     pub limits: Vec<String>,
 }
 
@@ -101,6 +125,94 @@ pub fn measure(
         })
     });
 
+    // Preregistered-style indicator table: each expectation is fixed here,
+    // before the observed value is attached, and a missing denominator yields
+    // `undefined` instead of a default pass.
+    let repeat = global_workspace::compete(1, goal, memory, now_unix);
+    let skill_needs = 8usize;
+    let holdout_needs = 4usize;
+    let mut indicators = Vec::new();
+    let mut push =
+        |theory: &str, name: &str, expected: &str, observed: String, ok: Option<bool>| {
+            indicators.push(Indicator {
+                theory: theory.into(),
+                name: name.into(),
+                expected: expected.into(),
+                observed,
+                verdict: verdict(ok).into(),
+            });
+        };
+    push(
+        "global_workspace",
+        "broadcast_reach",
+        "at least one council receives the selected focus",
+        format!("{} councils", decision.broadcast_to_councils.len()),
+        Some(!decision.broadcast_to_councils.is_empty()),
+    );
+    push(
+        "control",
+        "determinism_repeat",
+        "identical inputs select the same candidate kind",
+        format!(
+            "{} vs {}",
+            kind_label(decision.selected.kind),
+            kind_label(repeat.selected.kind)
+        ),
+        Some(decision.selected.kind == repeat.selected.kind),
+    );
+    push(
+        "memory_integration",
+        "open_question_recall",
+        "the record owning an open question is retrievable by that question",
+        format!("{memory_recall_hit:?}"),
+        memory_recall_hit,
+    );
+    push(
+        "control",
+        "disjoint_probe_miss",
+        "a disjoint-token probe recalls nothing (a hit would be a false positive)",
+        format!("{negative_control_recall_hit:?}"),
+        negative_control_recall_hit.map(|hit| !hit),
+    );
+    push(
+        "metacognition",
+        "forecast_skill",
+        "Brier skill above the constant baseline with enough samples",
+        match predictions {
+            Some(summary) => format!(
+                "skill={:?} samples={} (needs {skill_needs})",
+                summary.skill, summary.samples
+            ),
+            None => "no predictions".into(),
+        },
+        predictions.and_then(|summary| {
+            if summary.samples >= skill_needs {
+                Some(summary.skill > 0.0)
+            } else {
+                None
+            }
+        }),
+    );
+    push(
+        "metacognition",
+        "holdout_skill",
+        "held-out Brier skill above the constant baseline with enough samples",
+        match holdout {
+            Some(test) => format!(
+                "skill={:?} test_samples={} (needs {holdout_needs})",
+                test.test_skill, test.test_samples
+            ),
+            None => "no holdout".into(),
+        },
+        holdout.and_then(|test| {
+            if test.test_samples >= holdout_needs {
+                Some(test.test_skill > 0.0)
+            } else {
+                None
+            }
+        }),
+    );
+
     FunctionalBenchmark {
         generated_at_unix: now_unix,
         goal: goal.to_string(),
@@ -121,6 +233,7 @@ pub fn measure(
         holdout_test_samples: holdout.map(|holdout| holdout.test_samples).unwrap_or(0),
         holdout_test_brier: holdout.map(|holdout| holdout.test_brier),
         holdout_test_skill: holdout.map(|holdout| holdout.test_skill),
+        indicators,
         limits: vec![
             "Functional indicators only; not evidence of consciousness or subjective experience."
                 .into(),
@@ -220,6 +333,61 @@ mod tests {
             .limits
             .iter()
             .any(|line| line.contains("not evidence of consciousness")));
+        let indicator = |name: &str| {
+            bench
+                .indicators
+                .iter()
+                .find(|indicator| indicator.name == name)
+                .unwrap_or_else(|| panic!("missing indicator {name}"))
+        };
+        assert_eq!(indicator("broadcast_reach").verdict, "pass");
+        assert_eq!(indicator("determinism_repeat").verdict, "pass");
+        assert_eq!(indicator("open_question_recall").verdict, "pass");
+        assert_eq!(indicator("disjoint_probe_miss").verdict, "pass");
+        // Two prediction samples are below the declared floor: no verdict.
+        assert_eq!(indicator("forecast_skill").verdict, "undefined");
+        assert_eq!(indicator("holdout_skill").verdict, "undefined");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn calibration_indicator_is_defined_only_with_enough_samples() {
+        let path = std::env::temp_dir().join(format!(
+            "md1-fbench-cal-{}-{}.jsonl",
+            std::process::id(),
+            now()
+        ));
+        let memory = SemanticMemory::load(&path).unwrap();
+        let records: Vec<PredictionRecord> = (1..=8)
+            .map(|cycle| PredictionRecord {
+                cycle,
+                predicted: 0.8,
+                outcome: true,
+                history_len: (cycle as usize - 1) as u32,
+            })
+            .collect();
+        let summary = prediction::summarize(&records).unwrap();
+        let bench = measure(&memory, "any goal", Some(&summary), None, 200);
+        let forecast = bench
+            .indicators
+            .iter()
+            .find(|indicator| indicator.name == "forecast_skill")
+            .unwrap();
+        assert!(
+            summary.skill > 0.0,
+            "predicted 0.8 with all-true outcomes must beat the 0.5 baseline"
+        );
+        assert_eq!(forecast.verdict, "pass");
+        // Holdout needs its own floor and has none here.
+        assert_eq!(
+            bench
+                .indicators
+                .iter()
+                .find(|indicator| indicator.name == "holdout_skill")
+                .unwrap()
+                .verdict,
+            "undefined"
+        );
         let _ = fs::remove_file(&path);
     }
 

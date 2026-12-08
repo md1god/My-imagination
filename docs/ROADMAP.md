@@ -100,12 +100,20 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 A checkbox is complete only when implementation, tests and documentation exist.
 
+## Preregistered indicator table in `organism bench` — 2026-12-09
+
+- [x] Declare each indicator before attaching its observed value: theory tag, expectation, observed value and an explicit `pass`/`fail`/`undefined` verdict in `organism/functional_benchmark.json`.
+- [x] Include a determinism control (identical inputs must select the same kind), the disjoint-token negative control (a hit is a false positive), memory-integration recall, and Brier calibration with declared sample floors (8 for the full ledger, 4 for the temporal holdout).
+- [x] A missing denominator (too few samples, no open question, no predictions) is reported as `undefined`, never as a pass; regression tests cover both the undefined and defined calibration cases.
+- [x] Local verification on Windows (GNU toolchain): `cargo fmt --all --check` clean, 142 tests passed, 0 failed.
+- [ ] Cross-theory preregistration across multiple theories remains partial: recurrent-processing ablations beyond the memory-input ablation, adversarial alternative explanations and independent replication are still unimplemented; the table is an indicator report, not evidence of consciousness.
+
 ## Correction export and Windows containment fix — 2026-12-09
 
 - [x] Fix `candidate_sandbox::is_inside` on Windows: canonicalized verbatim paths (`\\?\C:\...`) were compared with plain absolute fallback paths, so a not-yet-existing output directory inside the checkout could compare as outside. Both forms are normalized now, including `\\?\UNC\`. The existing regression test `relative_paths_inside_checkout_are_detected` failed on Windows before the fix and passes after it.
 - [x] Implement `organism corrections`: derived `organism/corrections.json` from explicit contradiction links with older/newer ordering by creation time, both claims, kinds, statuses, sources, URLs, confidence, `equal_timestamp` and `provenance_complete`; no record is modified or resolved. Unit test covers one unordered pair (not two directed links), ordering, provenance and the empty case.
 - [x] Local verification on Windows (GNU toolchain, since the MSVC linker is absent on this machine): `cargo fmt --all --check` clean and 141 tests passed, 0 failed.
-- [ ] Verify the GitHub Rust CI run for the pushed commit (Linux/MSVC is the authoritative gate).
+- [x] GitHub Rust CI run 48163037853 passed on the pushed commit `d9be946` (Linux/MSVC is the authoritative gate).
 
 
 ## Verification update — 2026-12-08

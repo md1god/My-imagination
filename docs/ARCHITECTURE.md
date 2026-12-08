@@ -32,7 +32,7 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | skill_registry | Append-only, versioned skill proposals (`applied=false` always); records review data only and never creates/modifies skill files |
 | semantic_verifier | Multi-model entailment/contradiction ledger, publisher independence and conservative status |
 | global_workspace | Goal/question/claim/contradiction salience competition and logical council broadcast |
-| functional_benchmark | Offline aggregation of functional indicators (broadcast reach/latency, memory-input ablation effect, open-question recall, Brier calibration) into `organism/functional_benchmark.json`; indicators only, never consciousness evidence |
+| functional_benchmark | Offline aggregation of functional indicators (broadcast reach/latency, memory-input ablation effect, open-question recall, Brier calibration) into `organism/functional_benchmark.json`, plus a preregistered-style `indicators` table (theory, declared expectation, observed value, explicit pass/fail/undefined); indicators only, never consciousness evidence |
 | self_model | Measured tool success, unverified rate, tokens, error categories and backup recovery |
 | experiment | Preregistered free-model assignment, per-experiment cycle ledger and Fisher exact analysis |
 | seed / memory | Legacy Genesis Seed functionality retained for compatibility |
