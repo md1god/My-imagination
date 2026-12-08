@@ -266,3 +266,9 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 
 - [x] Remove the invalid Eq derive from CycleMetrics after introducing an f64 confidence field; preserve PartialEq and runtime finite-range validation.
 - [ ] Confirm the complete CI run for the correction and the adjacent prediction-ledger implementation.
+
+
+## Prediction integration CI correction — 2026-12-08
+
+- [x] Restore the required post-evidence confidence field in the CycleMetrics initializer after wiring pre-cycle prediction and Brier scoring.
+- [ ] Confirm Rust CI passes with the prediction ledger integrated into the organism cycle and status command.

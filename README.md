@@ -315,3 +315,8 @@ The bounded agent queue now stops scheduling new tasks as soon as a worker ident
 ### CI repair — prediction metrics
 
 Removed the invalid Eq derive from CycleMetrics after adding an f64 confidence field. Floating-point values implement PartialEq but not Eq; this compile-time constraint is enforced by Rust CI.
+
+
+### Prediction-ledger CI repair
+
+The cycle telemetry initializer now includes the report's post-evidence confidence field required by CycleMetrics. This confidence remains distinct from the pre-cycle forecast recorded in predictions.jsonl and is not used as the forecast input.

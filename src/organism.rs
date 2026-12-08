@@ -499,6 +499,7 @@ pub fn cycle() -> Result<(), String> {
         input_tokens: report.input_tokens.unwrap_or_default(),
         output_tokens: report.output_tokens.unwrap_or_default(),
         outcome: report.outcome.label().to_string(),
+        confidence: report.confidence,
         experiment_id: experiment_assignment
             .as_ref()
             .map(|assignment| assignment.id.clone())

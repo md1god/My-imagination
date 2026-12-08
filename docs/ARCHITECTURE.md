@@ -236,3 +236,6 @@ The agent runtime shares a cancellation token across its bounded worker pool. A 
 ## Prediction metric type safety
 
 CycleMetrics contains floating-point confidence/probability values and therefore derives PartialEq, not Eq. Rust's type system does not permit Eq for f64 because NaN breaks equivalence semantics; numeric fields are validated as finite probabilities before persistence.
+
+
+The per-cycle self-model record stores post-evidence outcome confidence separately from the pre-cycle quotation-success probability. The former describes the assessed research result; the latter is scored against the observed quote-acceptance outcome in the prediction ledger.
