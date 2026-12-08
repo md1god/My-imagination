@@ -2,6 +2,8 @@
 //! This is an operational architecture, not evidence of subjective consciousness.
 use crate::brain::Brain;
 use crate::gateway::RunBudget;
+use crate::global_workspace::{self, WorkspaceDecision};
+use crate::self_model::{CapabilitySummary, CycleMetrics, PerformanceSelfModel};
 use crate::semantic_memory::SemanticMemory;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,6 +19,9 @@ const STATE_BAK_PATH: &str = "organism/state.json.bak";
 const EPISODES_PATH: &str = "organism/episodes.jsonl";
 const KNOWLEDGE_PATH: &str = "organism/knowledge.jsonl";
 const KNOWLEDGE_BAK_PATH: &str = "organism/knowledge.jsonl.bak";
+const WORKSPACE_PATH: &str = "organism/workspace.jsonl";
+const SELF_MODEL_PATH: &str = "organism/self_model.json";
+const SELF_MODEL_BAK_PATH: &str = "organism/self_model.json.bak";
 const MAX_CYCLES_PER_RUN: usize = 5;
 const CORE_SKILLS: &str = include_str!("../skills/CORE_SKILLS.md");
 
@@ -260,8 +265,8 @@ pub fn status() -> Result<(), String> {
     let state = OrganismState::load()?;
     println!("الكيان: {}", state.name);
     println!("دورات التشغيل المسجلة: {}", state.cycles);
-    println!("مؤشر الفضول التشغيلي: {:.2}", state.curiosity);
-    println!("مؤشر سلامة السجل: {:.2}", state.integrity_score);
+    println!("حقل الفضول القديم (غير مستخدم كمقياس أداء): {:.2}", state.curiosity);
+    println!("حقل السلامة القديم (ليس مقياسًا تجريبيًا): {:.2}", state.integrity_score);
     println!(
         "الهدف الحالي: {}",
         state
@@ -296,8 +301,44 @@ pub fn status() -> Result<(), String> {
         "رموز النموذج اليوم: {} (الإجمالي: {})",
         state.day_tokens_used, state.total_tokens_used
     );
-    println!("هذه مؤشرات برمجية داخلية وليست قياسًا للوعي أو الشعور.");
+    match PerformanceSelfModel::load_recovering(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH) {
+        Ok(model) => print_self_model_summary(model.summary()),
+        Err(error) => println!("self-model: تعذر التحميل ({error})"),
+    }
+    if let Ok(Some(workspace)) = global_workspace::latest(WORKSPACE_PATH) {
+        println!(
+            "Global Workspace: {} (salience {:.3})؛ broadcast councils {:?}",
+            workspace.selected.kind.label_ar(),
+            workspace.selected.salience,
+            workspace.broadcast_to_councils
+        );
+    }
+    println!("هذه مؤشرات أداء تشغيلية وليست قياسًا للوعي أو الشعور.");
     Ok(())
+}
+
+fn print_self_model_summary(summary: &CapabilitySummary) {
+    println!(
+        "Performance self-model: cycles={} cloud_cycles={} searches={}/{} fetches={}/{} results={} pages={} accepted_quotes={} unverified_rate={:?}",
+        summary.cycles,
+        summary.cloud_cycles,
+        summary.completed_search_calls,
+        summary.search_attempts,
+        summary.completed_fetch_calls,
+        summary.fetch_attempts,
+        summary.search_results,
+        summary.fetched_pages,
+        summary.accepted_quotes,
+        summary.unverified_rate
+    );
+    println!(
+        "Tool success rates: search={:?}, fetch={:?}; tokens input={} output={}; tool errors={}",
+        summary.search_success_rate,
+        summary.fetch_success_rate,
+        summary.input_tokens,
+        summary.output_tokens,
+        summary.classified_tool_errors.values().sum::<u64>()
+    );
 }
 
 pub fn reflect() -> Result<(), String> {
@@ -318,11 +359,8 @@ pub fn reflect() -> Result<(), String> {
         record_count, goal
     );
     state.last_reflection = reflection.clone();
-    state.integrity_score = if state.operating_limits.len() >= 5 {
-        1.0
-    } else {
-        0.5
-    };
+    // Legacy integrity_score is intentionally not auto-updated: a count of
+    // configured limits is not a measured integrity/performance indicator.
     state.save()?;
     append_episode(&Episode {
         timestamp_unix: now(),
@@ -362,6 +400,16 @@ pub fn cycle() -> Result<(), String> {
     let mut memory = SemanticMemory::load_recovering(KNOWLEDGE_PATH, KNOWLEDGE_BAK_PATH)?;
     let _ = memory.backup();
 
+    // Compete for attention before research; broadcast is logical council routing only.
+    let next_cycle = state.cycles.saturating_add(1);
+    let workspace = global_workspace::compete(next_cycle, &goal, &memory, ts);
+    let workspace_skills = format!("{}\n\n{}", CORE_SKILLS, workspace.prompt_context());
+    workspace.append(WORKSPACE_PATH)?;
+
+    // Load measured runtime history with backup recovery.
+    let mut self_model =
+        PerformanceSelfModel::load_recovering(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH)?;
+
     // Cloud is used only when credentials exist AND the budget allows it.
     // Invalid configuration (e.g. unknown provider) still fails loudly.
     let budget = RunBudget::from_env();
@@ -383,7 +431,7 @@ pub fn cycle() -> Result<(), String> {
         brain.as_ref(),
         &goal,
         &state.last_discovery_question,
-        CORE_SKILLS,
+        &workspace_skills,
         budget.searches_per_cycle,
         ts,
     )?;
@@ -396,16 +444,36 @@ pub fn cycle() -> Result<(), String> {
         state.day_tokens_used = state.day_tokens_used.saturating_add(spent);
         state.total_tokens_used = state.total_tokens_used.saturating_add(spent);
     }
-    state.cycles += 1;
-    state.curiosity = (state.curiosity + 0.02).min(1.0);
+
+    self_model.record_cycle(CycleMetrics {
+        cycle: next_cycle,
+        used_cloud: report.used_cloud,
+        search_attempts: report.search_attempts,
+        completed_search_calls: report.completed_search_calls,
+        search_results: report.search_result_count as u32,
+        fetch_attempts: report.fetch_attempts,
+        completed_fetch_calls: report.completed_fetch_calls,
+        fetched_pages: report.fetched_page_count as u32,
+        accepted_quotes: (report.support_count + report.counter_count) as u32,
+        tool_errors: report.tool_errors.clone(),
+        input_tokens: report.input_tokens.unwrap_or_default(),
+        output_tokens: report.output_tokens.unwrap_or_default(),
+        outcome: report.outcome.label().to_string(),
+    })?;
+    self_model.save_atomic(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH)?;
+
+    state.cycles = next_cycle;
+    // Do not increase the legacy curiosity field without a behavioral measure.
     state.last_discovery_question = report.question.clone();
     state.last_reflection = format!(
-        "اكتملت دورة استكشاف رقم {} بنتيجة {} (ثقة {:.2})؛ أدلة مؤيدة {} / معارضة {}؛ سؤال: {}",
+        "اكتملت دورة {} بنتيجة {} (ثقة {:.2})؛ أدلة مؤيدة {} / معارضة {}؛ تركيز مساحة العمل: {} (salience {:.3})؛ سؤال: {}",
         state.cycles,
         report.outcome.label(),
         report.confidence,
         report.support_count,
         report.counter_count,
+        workspace.selected.kind.label_ar(),
+        workspace.selected.salience,
         report.question
     );
     state.save()?;
@@ -446,7 +514,12 @@ pub fn cycle() -> Result<(), String> {
         cycle: state.cycles,
         kind: kind.into(),
         goal,
-        observation,
+        observation: format!(
+            "{}\nGlobal Workspace focus: {} (salience {:.3})",
+            observation,
+            workspace.selected.content,
+            workspace.selected.salience
+        ),
         reflection: state.last_reflection.clone(),
         queries: report.search_queries.clone(),
         provenance_note: if report.search_result_count > 0 {
@@ -467,6 +540,12 @@ pub fn cycle() -> Result<(), String> {
     );
     println!("سؤال: {}", report.question);
     println!("فرضية: {}", report.hypothesis_claim);
+    println!(
+        "مساحة العمل: {} — {:.3}؛ البث المنطقي للمجالس {:?}",
+        workspace.selected.kind.label_ar(),
+        workspace.selected.salience,
+        workspace.broadcast_to_councils
+    );
     for line in &report.rationale {
         println!("- {line}");
     }
