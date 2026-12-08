@@ -45,6 +45,9 @@ pub struct FunctionalBenchmark {
     pub prediction_samples: usize,
     pub brier: Option<f64>,
     pub prediction_skill: Option<f64>,
+    pub holdout_test_samples: usize,
+    pub holdout_test_brier: Option<f64>,
+    pub holdout_test_skill: Option<f64>,
     pub limits: Vec<String>,
 }
 
@@ -59,6 +62,7 @@ pub fn measure(
     memory: &SemanticMemory,
     goal: &str,
     predictions: Option<&PredictionSummary>,
+    holdout: Option<&prediction::TemporalHoldout>,
     now_unix: u64,
 ) -> FunctionalBenchmark {
     let started = Instant::now();
@@ -114,6 +118,9 @@ pub fn measure(
         prediction_samples: predictions.map(|summary| summary.samples).unwrap_or(0),
         brier: predictions.map(|summary| summary.brier),
         prediction_skill: predictions.map(|summary| summary.skill),
+        holdout_test_samples: holdout.map(|holdout| holdout.test_samples).unwrap_or(0),
+        holdout_test_brier: holdout.map(|holdout| holdout.test_brier),
+        holdout_test_skill: holdout.map(|holdout| holdout.test_skill),
         limits: vec![
             "Functional indicators only; not evidence of consciousness or subjective experience."
                 .into(),
@@ -143,7 +150,8 @@ pub fn run() -> Result<FunctionalBenchmark, String> {
     let memory = SemanticMemory::load_recovering(KNOWLEDGE_PATH, KNOWLEDGE_BAK_PATH)?;
     let records = prediction::load(PREDICTIONS_PATH)?;
     let summary = prediction::summarize(&records);
-    let benchmark = measure(&memory, &goal, summary.as_ref(), now());
+    let holdout = prediction::temporal_holdout(&records);
+    let benchmark = measure(&memory, &goal, summary.as_ref(), holdout.as_ref(), now());
     fs::create_dir_all("organism").map_err(|e| e.to_string())?;
     fs::write(
         BENCHMARK_PATH,
@@ -188,7 +196,16 @@ mod tests {
             },
         ];
         let summary = prediction::summarize(&records).unwrap();
-        let bench = measure(&memory, "orbital claim evidence", Some(&summary), 200);
+        let holdout = prediction::temporal_holdout(&records).unwrap();
+        let bench = measure(
+            &memory,
+            "orbital claim evidence",
+            Some(&summary),
+            Some(&holdout),
+            200,
+        );
+        assert_eq!(bench.holdout_test_samples, 1);
+        assert_eq!(bench.holdout_test_brier, Some(0.25));
         assert!(bench.broadcast_reach_councils > 0);
         assert_eq!(bench.prediction_samples, 2);
         assert_eq!(bench.brier, Some(0.25));
@@ -214,8 +231,10 @@ mod tests {
             now()
         ));
         let memory = SemanticMemory::load(&path).unwrap();
-        let bench = measure(&memory, "any goal", None, 200);
+        let bench = measure(&memory, "any goal", None, None, 200);
         assert_eq!(bench.prediction_samples, 0);
+        assert_eq!(bench.holdout_test_samples, 0);
+        assert_eq!(bench.holdout_test_brier, None);
         assert_eq!(bench.brier, None);
         assert_eq!(bench.memory_recall_hit, None);
         assert_eq!(bench.negative_control_recall_hit, Some(false));

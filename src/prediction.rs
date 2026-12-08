@@ -137,6 +137,38 @@ pub fn summarize(records: &[PredictionRecord]) -> Option<PredictionSummary> {
     })
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemporalHoldout {
+    pub train_samples: usize,
+    pub test_samples: usize,
+    pub test_brier: f64,
+    pub test_skill: f64,
+}
+
+/// Temporal holdout evaluation over the append-ordered ledger: the first
+/// half is the training period (count only; forecasts in the second half
+/// were already recorded pre-cycle), and Brier/skill are scored on the
+/// second half. Returns `None` with fewer than two records. This evaluates
+/// recorded forecasts on later cycles; it is not an independent dataset.
+pub fn temporal_holdout(records: &[PredictionRecord]) -> Option<TemporalHoldout> {
+    if records.len() < 2 {
+        return None;
+    }
+    let split = records.len() / 2;
+    let test = &records[split..];
+    let test_brier = test
+        .iter()
+        .map(PredictionRecord::squared_error)
+        .sum::<f64>()
+        / test.len() as f64;
+    Some(TemporalHoldout {
+        train_samples: split,
+        test_samples: test.len(),
+        test_brier,
+        test_skill: 1.0 - test_brier / BASELINE_BRIER,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +217,24 @@ mod tests {
         let summary = summarize(&records).unwrap();
         assert!((summary.brier - 0.25).abs() < 1e-12);
         assert!(summary.skill.abs() < 1e-12);
+    }
+
+    #[test]
+    fn temporal_holdout_scores_only_the_second_half() {
+        let records = vec![
+            record(1, 0.9, true),
+            record(2, 0.9, true),
+            record(3, 0.5, true),
+            record(4, 0.5, false),
+        ];
+        let holdout = temporal_holdout(&records).unwrap();
+        assert_eq!(holdout.train_samples, 2);
+        assert_eq!(holdout.test_samples, 2);
+        // Second half only: ((0.5-1)^2 + (0.5-0)^2)/2 = 0.25, skill 0.
+        assert!((holdout.test_brier - 0.25).abs() < 1e-12);
+        assert!(holdout.test_skill.abs() < 1e-12);
+        assert!(temporal_holdout(&records[..1]).is_none());
+        assert!(temporal_holdout(&[]).is_none());
     }
 
     #[test]

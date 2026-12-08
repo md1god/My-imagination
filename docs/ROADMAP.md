@@ -69,7 +69,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 - [x] Reproducible experiment runner with preregistered hypotheses, randomized baseline/candidate model assignment, bounded sample manifests and Fisher exact analysis.
 - [ ] Execute a real experiment to collect the required minimum samples and report its result.
-- [ ] Independent datasets and held-out evaluation.
+- [ ] Independent datasets and held-out evaluation. (Temporal holdout over the prediction ledger is implemented: second-half Brier/skill scored separately and reported by `organism bench`. Genuinely independent datasets remain unimplemented.)
 - [ ] Novelty checks against literature and prior memory. (Lexical novelty against prior memory is implemented and recorded in each discovery rationale via `SemanticMemory::novelty`; literature-level novelty remains unimplemented.)
 - [x] Statistical tests with multiple-comparison correction (`experiment analyze-family` applies Bonferroni alpha across the declared family and records the corrected alpha per result).
 - [ ] Evidence-linked research reports and correction dataset with provenance. (Evidence-linked report generation is implemented: `organism report` writes derived counts by kind/status and a sourced-record index to `organism/research_report.json`. A curated correction dataset remains unimplemented.)
