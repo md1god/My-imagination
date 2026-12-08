@@ -199,10 +199,9 @@ fn worker_output_is_structured(answer: &str) -> bool {
         .get("evidence_needed")
         .and_then(serde_json::Value::as_array)
         .is_some_and(|items| {
-            items.iter().all(|item| {
-                item.as_str()
-                    .is_some_and(|value| !value.trim().is_empty())
-            })
+            items
+                .iter()
+                .all(|item| item.as_str().is_some_and(|value| !value.trim().is_empty()))
         });
 
     non_empty_string("claim")
