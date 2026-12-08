@@ -179,3 +179,13 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [ ] Verify the automation workflow's post-change Actions run and its offline-state validation.
 - [ ] Re-run the scheduled 20-worker batch after the provider's published quota reset; report only workers with schema-valid `status=ok` records as successful.
 - [ ] Demonstrate two distinct free verifier models affirming at least two independently published, quote-verified sources in a live research cycle.
+
+
+## Semantic verifier source binding — 2026-12-08
+
+- [x] Attach each semantic judgment to the exact provenance-verified source URL it assessed.
+- [x] Require two distinct verifier model IDs to entail the same two or more verified sources from at least two independent publishers before emitting the internal `supported` semantic-verification status.
+- [x] Add regression coverage for split-source agreement, repeated judgments from one model, unclear second-model judgments, and explicit disagreement.
+- [ ] Run the updated Rust formatting and locked test gates on the resulting main commit and verify GitHub Actions.
+- [ ] Extend verifier inputs from isolated quotations to bounded surrounding page context and paragraph locators; validate context completeness before semantic judgments.
+- [ ] Demonstrate a live cycle with two genuinely distinct free verifier models affirming the same independently published sources.
