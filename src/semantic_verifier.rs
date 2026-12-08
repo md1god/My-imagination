@@ -52,8 +52,8 @@ pub struct SemanticVerification {
 
 /// Aggregate judgments without erasing disagreement. Repeated outputs from
 /// one model are retained for audit but never count as independent model votes.
-/// A claim is `supported` only with two verified sources, two publishers and
-/// two distinct non-empty model identifiers. This is a policy, not proof.
+/// A claim is `supported` only when two distinct models entail the same two or
+/// more verified sources from independent publishers. This is a policy, not proof.
 pub fn verify_claim(
     claim: &str,
     sources: &[SourceRecord],
