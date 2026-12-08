@@ -269,3 +269,13 @@ The companion workflow in `md1god/MD-automation` now records the research-cycle 
 ## Semantic verification hardening — 2026-12-08
 
 Each model judgment now records the exact verified source URL it assessed. A `supported` semantic-verifier status requires two distinct model IDs to entail the same two or more provenance-verified sources, with those shared sources coming from at least two independent publishers. A pair of models that each supports a different source no longer creates false cross-model agreement. This is a conservative agreement gate, not proof of truth; verifiers still receive bounded quotation evidence rather than complete source-page context, so full-context claim verification remains outstanding until implemented and tested.
+
+
+## Verification results — 2026-12-08 (latest)
+
+- Rust CI #191 passed on the source-bound semantic-verifier change: `cargo fmt --all --check` passed and `cargo test --locked` passed with 108 tests, 0 failures.
+- Companion workflow run #38 passed its Rust build/smoke cycle and persistent-state validator: cycles=8, episodes=16, knowledge records=19, workspace decisions=6.
+- The cycle was explicitly offline because OpenRouter returned HTTP 429 (`free-models-per-day`, remaining=0); it did not collect external sources or claim live semantic verification.
+- The exact duplicate-offline fallback was not exercised in run #38; run #36 did produce the duplicate marker but failed earlier due to a Python indentation error. The corrected workflow has passed the ordinary offline path; a dedicated exact-duplicate regression test remains open.
+- The push-only smoke-test trigger was removed. The companion workflow is back to scheduled and manual-dispatch triggers.
+- No successful 99-worker batch or model-weight update is claimed by these runs.
