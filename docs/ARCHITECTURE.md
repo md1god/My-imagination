@@ -170,3 +170,6 @@ The scheduled research workflow now runs once daily at 03:17 UTC, three hours af
 ## Provider-error offline fallback
 
 A provider error previously propagated with `?` from `explore`, so the organism exited before advancing/persisting its cycle counter; the workflow's offline validator then correctly rejected the incomplete state. The research path now classifies provider errors (e.g. rate-limited) without logging raw error payloads and returns an explicit empty `ResearchResult`. This produces an `offline-discovery` episode with zero sources, zero quotes, and no cloud claim. The automation validator still checks that the cycle counter advanced exactly once and that all state files are valid before persistence. Offline fallback is operational continuity, not research evidence.
+
+
+The OpenCode CLI error classifier now marks HTTP 429, `rate limit`, `free-models-per-day`, `Retry-After`, and timeout exit code 124 as non-retryable. Transient connection errors remain eligible for the existing bounded retry. This prevents a free-tier reset interval (which may be many hours) from being treated as a short transient retry and allows the explicit offline fallback to proceed promptly.
