@@ -1481,7 +1481,10 @@ mod tests {
         );
         assert_eq!(entails.label, JudgmentLabel::Entails);
         assert_eq!(entails.confidence, 0.8);
-        assert_eq!(entails.source_url.as_deref(), Some("https://a.example/source"));
+        assert_eq!(
+            entails.source_url.as_deref(),
+            Some("https://a.example/source")
+        );
         let contradicts = parse_semantic_judgment(
             "m1",
             "{\"label\":\"contradicts\",\"confidence\":0.7,\"rationale\":\"opposite\"}",
