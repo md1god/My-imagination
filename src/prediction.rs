@@ -106,7 +106,7 @@ pub fn load<P: AsRef<Path>>(path: P) -> Result<Vec<PredictionRecord>, String> {
         return Err("prediction ledger exceeds its size limit".into());
     }
     let raw = fs::read_to_string(path).map_err(|error| error.to_string())?;
-    let mut records = Vec::new();
+    let mut records: Vec<PredictionRecord> = Vec::new();
     for (index, line) in raw.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -270,7 +270,7 @@ mod tests {
             &path,
             concat!(
                 "{\"cycle\":2,\"predicted\":0.5,\"outcome\":true,\"history_len\":0}\n",
-                "{\"cycle\":2,\"predicted\":0.5,\"outcome\":false,\"history_len\":1}\\n"
+                "{\"cycle\":2,\"predicted\":0.5,\"outcome\":false,\"history_len\":1}\n"
             ),
         )
         .unwrap();
@@ -279,7 +279,7 @@ mod tests {
             &path,
             concat!(
                 "{\"cycle\":3,\"predicted\":0.5,\"outcome\":true,\"history_len\":0}\n",
-                "{\"cycle\":1,\"predicted\":0.5,\"outcome\":false,\"history_len\":1}\\n"
+                "{\"cycle\":1,\"predicted\":0.5,\"outcome\":false,\"history_len\":1}\n"
             ),
         )
         .unwrap();

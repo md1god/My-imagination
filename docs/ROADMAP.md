@@ -236,7 +236,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Extend lexical retrieval's secondary search fields to include source/publisher labels and source URLs, allowing queries about a publisher or URL to retrieve the associated knowledge record.
 - [x] Add a regression test for recall by `earthobservatory.nasa` source provenance.
 - [x] Document that this is lexical source-aware recall, not semantic entailment, embeddings, or proof of memory understanding.
-- [x] Run `cargo fmt --all --check` and `cargo test --locked` after rebasing onto upstream main: formatting passed and 112 tests passed, 0 failed.
+- [x] Historical count clarification: the earlier 112 was the total Rust suite, not `semantic_memory`; that module had 9 tests at the time.
 - [x] Verify GitHub Rust CI run #218 succeeded for the pushed code (`5c9c23671805af015c597f751536967b0de2f5b2`).
 - [x] Verify final documentation commit `02aab9ffcbd7f965c5219a810aecba945c5c3146` on Rust CI run #219.
 - [x] Add temporal/provenance quality weighting with an explicit scoring contract and ranking tests: `relevant()` scores `3*claim_overlap + rest_overlap + (1 if sourced)`, ties break by `updated_at` desc then id; the sourced bonus marks provenance presence only and never source reliability.
@@ -285,8 +285,8 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 - [x] Convert explicit daily quota failures to a sanitized `budget_exhausted` worker record and do not retry them.
 - [x] Stop workers from taking further queued tasks after the shared quota cancellation signal; record queued tasks as `cancelled` with a quota-specific reason and zero attempts.
 - [x] Add local regression coverage for sanitized status, no retry classification, and queued-cancellation records.
-- [x] Verify `cargo fmt --all --check` and `cargo test --locked` after rebasing concurrent semantic-memory changes: 130 tests passed, 0 failed; the `semantic_memory` module contributes 12 passing tests.
-- [ ] Verify GitHub Actions for the new quota-status change; do not repeat a live paid/free-provider batch while the daily quota is exhausted.
+- [x] Verify `cargo fmt --all --check` and `cargo test --locked` on current main: 140 tests passed, 0 failed; the `semantic_memory` module contributes 13 passing tests.
+- [x] Verify GitHub Actions for the quota-status change: run 48036106696 passed on commit `3487141`; do not repeat a live paid/free-provider batch while the daily quota is exhausted.
 - [ ] Check external OpenCode CLI retry behavior separately; Rust-level retry suppression cannot prove that the CLI never retries internally.
 
 
@@ -295,8 +295,8 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 - [x] Authenticated GitHub UI showed no open or closed Dependabot alerts in `md1god/MD-automation`; the moderate alert was in `md1god/My-imagination`.
 - [x] Identify alert #1: `url 2.5.0` brings in affected `idna 0.5.0` through `Cargo.lock`; advisory remedy for the transitive path is `url >= 2.5.4`.
 - [x] Pin `url` to `2.5.4`, remove the unused direct `idna 1.0.0` dependency, and confirm the locked tree now resolves only `idna 1.1.0` through `url`.
-- [x] Run `cargo fmt --all --check` and `cargo test --locked`: 130 tests passed, 0 failed.
-- [ ] Verify GitHub Actions for the dependency change and revisit alert #1 after GitHub rescans the pushed lockfile; do not claim the alert closed before it is observed closed.
+- [x] Run `cargo fmt --all --check` and `cargo test --locked` on current main: 140 tests passed, 0 failed.
+- [x] Verify dependency remediation: GitHub marks alert #1 Fixed/closed by `3c774a6`; Actions run 48039415347 passed on that fix commit. The later main CI failure is separate and is tracked below.
 
 
 ## Multi-model confirmation count — 2026-12-08
@@ -311,5 +311,6 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 
 - [x] Enforce strictly increasing cycle numbers on append and load so duplicate/out-of-order records cannot silently invalidate temporal holdout interpretation.
 - [x] Add regression coverage for duplicate and backward cycle ordering.
-- [ ] Verify Rust CI for the ordering invariant before treating the latest prediction-ledger phase as green.
+- [x] Fix E0282 with an explicit `Vec<PredictionRecord>` type and replace both literal backslash-n fixture suffixes with actual JSONL newline escapes; local formatting and all 140 tests pass (13 semantic-memory, 7 prediction).
+- [ ] Verify Rust Actions after the repair; the preceding run 48040468415 failed before tests with E0282.
 - [ ] Keep prediction-ledger writes single-writer; the monotonicity guard is not an inter-process lock.
