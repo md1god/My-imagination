@@ -38,7 +38,7 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 - OpenCode CLI 2.x is the model/tool orchestrator. The configured web-search provider is TinyFish keyless; webfetch retrieves pages.
 - The runner may provide existing OpenCode and OpenRouter credentials from MD-automation; no new secret is required in My-imagination.
 - Model selection is restricted to model IDs explicitly marked free and confirmed zero input/output pricing. OpenRouter candidates must support tools, text input/output and sufficient context.
-- The CLI receives only read-only web tools. Shell, edit, write and other tool actions are denied.
+- The CLI receives a real temporary project opencode.json and a custom primary research agent. Each request runs from an isolated temporary working directory with temporary HOME/XDG paths; the repository source is not the CLI working directory. Only websearch and webfetch are allowed; shell/read/edit/write/other tool actions are denied. The temporary tree is removed after the CLI exits.
 - Tool telemetry distinguishes attempts, completed operations, search results, fetched pages and sanitized failure categories.
 - An attempted search is not a search result. A completed tool event is not automatically accepted as evidence.
 

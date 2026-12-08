@@ -31,6 +31,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 ## Stage 1 — Evidence and research
 
 - [x] Free-first provider abstraction through OpenCode CLI.
+- [x] Per-request isolated OpenCode V2 project config and primary research agent; no source-repository cwd or user config reuse.
 - [x] Keyless TinyFish web-search configuration and read-only webfetch.
 - [x] Exact quote-to-fetched-page matching.
 - [x] Failed tool-call telemetry and redacted error categories.
