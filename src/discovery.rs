@@ -717,6 +717,36 @@ fn canonical_https_url(raw: &str) -> Option<String> {
     Some(parsed.to_string())
 }
 
+fn build_evidence_extraction_prompt(
+    question: &str,
+    claim: &str,
+    search_results: &[WebSearchResult],
+    fetched_pages: &[WebFetchResult],
+) -> String {
+    let allowed_urls = search_results
+        .iter()
+        .take(12)
+        .map(|item| format!("- {} | {}", item.title, item.url))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let page_text = fetched_pages
+        .iter()
+        .take(2)
+        .map(|page| {
+            format!(
+                "TITLE: {}\nURL: {}\nPAGE TEXT (source of quotes):\n{}",
+                page.title,
+                page.url,
+                page.text.chars().take(5_000).collect::<String>()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n--- PAGE BREAK ---\n\n");
+    format!(
+        "You are a strict evidence extraction pass, not a researcher.\n         Research question: {question}\nClaim to assess: {claim}\n\n         Allowed URLs (the quote URL must match one of these exactly):\n{allowed_urls}\n\n         Fetched page text:\n{page_text}\n\n         Return STRICT JSON only with this schema: {{\"answer_summary\":\"...\",\"supporting_evidence\":[{{\"source\":\"page title\",\"url\":\"exact URL\",\"note\":\"one exact contiguous quotation copied from PAGE TEXT\"}}],\"counter_evidence\":[{{\"source\":\"page title\",\"url\":\"exact URL\",\"note\":\"one exact contiguous quotation copied from PAGE TEXT\"}}],\"alternative_explanations\":[],\"open_questions\":[]}}.\n         Copy quotes verbatim, preserving punctuation and wording. Each quote must be at least 24 characters and appear contiguously in the supplied page text. Never summarize inside note. Do not invent URLs, titles, or quotations. If no relevant exact quote exists, leave the evidence arrays empty. The original research answer is intentionally not trusted; use only the supplied page text."
+    )
+}
+
 fn parse_string_list(value: &Value) -> Vec<String> {
     value
         .as_array()
@@ -784,7 +814,42 @@ pub fn explore(
             completed_fetch_calls = result.completed_fetch_calls;
             fetched_page_count = result.web_fetch_results.len();
             tool_errors = result.tool_errors.clone();
-            match extract_json_object(&result.answer) {
+            let mut parsed_response = extract_json_object(&result.answer);
+            if parsed_response.is_none() && !result.web_fetch_results.is_empty() {
+                let extraction_prompt = build_evidence_extraction_prompt(
+                    &question,
+                    &hypothesis_claim,
+                    &result.web_search_results,
+                    &result.web_fetch_results,
+                );
+                match brain.research_with_search_limit(&extraction_prompt, 0) {
+                    Ok(extraction) => {
+                        used_input_tokens = match (used_input_tokens, extraction.input_tokens) {
+                            (Some(a), Some(b)) => Some(a.saturating_add(b)),
+                            (None, Some(b)) => Some(b),
+                            (current, None) => current,
+                        };
+                        used_output_tokens = match (used_output_tokens, extraction.output_tokens) {
+                            (Some(a), Some(b)) => Some(a.saturating_add(b)),
+                            (None, Some(b)) => Some(b),
+                            (current, None) => current,
+                        };
+                        parsed_response = extract_json_object(&extraction.answer);
+                        eprintln!(
+                            "evidence-output: extraction_fallback=true json_parsed={} answer_chars={}",
+                            parsed_response.is_some(),
+                            extraction.answer.chars().count()
+                        );
+                    }
+                    Err(error) => {
+                        eprintln!(
+                            "evidence-output: extraction_fallback=false error={}",
+                            error
+                        );
+                    }
+                }
+            }
+            match parsed_response {
                 Some(parsed) => {
                     let parsed_support = parse_evidence_field(&parsed, true);
                     let parsed_counter = parse_evidence_field(&parsed, false);
