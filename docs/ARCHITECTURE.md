@@ -130,3 +130,8 @@ The support invariant is stricter than merely seeing two model IDs: at least two
 ## Live-run evidence gate (2026-12-08)
 
 MD-automation run #21 executed a real free-model search cycle (4 completed searches, 30 results, 2 fetched pages) but produced zero parsed quotation candidates. The persistence validator correctly rejected the cycle; no new state was committed. An attempted pin to `openrouter/google/gemma-4-31b-it:free` was rejected by the gateway's live free-model selection and made no paid request. The OpenCode free tier then returned HTTP 429 (`Free usage limit reached`, retry-after about 18 hours). The automation was switched back to OpenRouter's explicitly free variants: `openrouter/nvidia/nemotron-3.5-lightning:free` for research and `openrouter/google/gemma-4-26b-a4b-it:free` plus `openrouter/nvidia/nemotron-3.5-super-vl:free` for verification. Public model listings advertise zero prices and tool support, but the gateway's live catalogue/zero-price check remains authoritative. A successful tool call is not accepted research evidence; exact quote-to-fetched-page matching remains mandatory.
+
+
+## Explicit free-model selection fix
+
+The OpenRouter catalogue parser now returns all eligible `:free` models with zero prompt/completion pricing and tool support. The OpenCode CLI selector applies an explicit `MD1_MODEL` match before truncating automatic fallback candidates; automatic mode remains capped at four attempts. Catalogue lookup errors are logged instead of silently disappearing into an empty set. Regression tests cover explicit selection beyond the automatic top-four cap and preserve the bounded automatic fallback.
