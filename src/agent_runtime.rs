@@ -144,6 +144,10 @@ fn configured_retries() -> u8 {
         .min(2)
 }
 
+fn should_retry(error: &str, attempt: u8, max_attempts: u8, cancelled: bool) -> bool {
+    attempt < max_attempts && retryable_error(error) && !cancelled
+}
+
 fn cancelled_record(agent: &Agent, goal: &str, reason: &str) -> AgentRunRecord {
     AgentRunRecord {
         status: "cancelled".into(),
@@ -186,9 +190,12 @@ fn run_with_retry(
     let max_attempts = configured_retries().saturating_add(1);
     let mut last = run_one(brain, agent, goal);
     while last.status == "error"
-        && last.attempts < max_attempts
-        && retryable_error(&last.output)
-        && !cancel.is_cancelled()
+        && should_retry(
+            &last.output,
+            last.attempts,
+            max_attempts,
+            cancel.is_cancelled(),
+        )
     {
         thread::sleep(Duration::from_millis(100 * u64::from(last.attempts)));
         if cancel.is_cancelled() {
@@ -345,9 +352,33 @@ mod tests {
 
     #[test]
     fn retry_policy_excludes_auth_and_budget_errors() {
-        assert!(retryable_error("status 503 temporarily unavailable"));
-        assert!(!retryable_error("authentication failed"));
-        assert!(!retryable_error("daily token budget exhausted"));
+        let transient = [
+            "HTTP status 429 Too Many Requests",
+            "status 500 server error",
+            "status 502 bad gateway",
+            "request timeout",
+            "connection reset by peer",
+            "temporarily unavailable",
+        ];
+        for error in transient {
+            assert!(retryable_error(error), "should retry: {error}");
+        }
+        let permanent = [
+            "authentication failed",
+            "invalid request body",
+            "daily token budget exhausted",
+            "permission denied",
+        ];
+        for error in permanent {
+            assert!(!retryable_error(error), "must not retry: {error}");
+        }
+    }
+
+    #[test]
+    fn retry_stops_at_provider_budget_and_cancellation_boundary() {
+        assert!(should_retry("429 too many requests", 1, 3, false));
+        assert!(!should_retry("429 too many requests", 3, 3, false));
+        assert!(!should_retry("429 too many requests", 1, 3, true));
     }
 
     #[test]

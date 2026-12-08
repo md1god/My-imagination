@@ -46,6 +46,45 @@ fn is_inside(path: &Path, parent: &Path) -> bool {
     path == parent || path.starts_with(parent)
 }
 
+/// Extract only a fenced unified diff; arbitrary model prose is not executable.
+pub fn extract_patch(proposal: &str) -> String {
+    proposal
+        .split("```diff")
+        .nth(1)
+        .and_then(|block| block.split("```").next())
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn persist_proposal(
+    goal: &str,
+    output_dir: &Path,
+    proposal: String,
+    model: Option<String>,
+    provider: Option<String>,
+) -> Result<CandidateProposal, String> {
+    let patch = extract_patch(&proposal);
+    let patch_extracted = !patch.is_empty();
+    fs::write(output_dir.join("proposal.txt"), &proposal).map_err(|e| e.to_string())?;
+    fs::write(output_dir.join("candidate.patch"), &patch).map_err(|e| e.to_string())?;
+    let report = CandidateProposal {
+        goal: goal.to_string(),
+        model,
+        provider,
+        proposal,
+        patch_extracted,
+        applied: false,
+        note: "untrusted proposal only; no patch application, execution, promotion, weight update, or consciousness claim".into(),
+    };
+    fs::write(
+        output_dir.join("proposal.json"),
+        serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(report)
+}
+
 /// Generate an untrusted proposal in a directory outside the active checkout.
 /// It saves text and an extracted diff only; it never applies, executes or
 /// promotes the model output.
@@ -66,32 +105,13 @@ pub fn generate_candidate(
         "You are a code-improvement proposer. Goal: {goal}. Return a minimal unified diff in a ```diff block plus a short risk analysis. Do not change dependencies, secrets, permissions, deployment, or claim consciousness. The diff is untrusted and will not be applied automatically."
     );
     let result = brain.research_with_search_limit(&prompt, 0)?;
-    let proposal = result.answer.chars().take(20_000).collect::<String>();
-    let patch = proposal
-        .split("```diff")
-        .nth(1)
-        .and_then(|block| block.split("```").next())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let patch_extracted = !patch.is_empty();
-    fs::write(output_dir.join("proposal.txt"), &proposal).map_err(|e| e.to_string())?;
-    fs::write(output_dir.join("candidate.patch"), patch).map_err(|e| e.to_string())?;
-    let report = CandidateProposal {
-        goal: goal.to_string(),
-        model: Some(result.model),
-        provider: Some(result.provider),
-        proposal,
-        patch_extracted,
-        applied: false,
-        note: "untrusted proposal only; no patch application, execution, promotion, weight update, or consciousness claim".into(),
-    };
-    fs::write(
-        output_dir.join("proposal.json"),
-        serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
+    persist_proposal(
+        goal,
+        output_dir,
+        result.answer.chars().take(20_000).collect(),
+        Some(result.model),
+        Some(result.provider),
     )
-    .map_err(|e| e.to_string())?;
-    Ok(report)
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
@@ -202,5 +222,29 @@ mod tests {
     fn generator_rejects_output_inside_checkout() {
         let here = std::env::current_dir().unwrap();
         assert!(generate_candidate("test", &here.join("target"), None).is_err());
+    }
+
+    #[test]
+    fn dummy_model_patch_is_persisted_without_application() {
+        let dir = std::env::temp_dir().join(format!("md1-dummy-proposal-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let proposal =
+            "risk: test\n```diff\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@\n-old\n+new\n```";
+        let report = persist_proposal(
+            "dummy goal",
+            &dir,
+            proposal.to_string(),
+            Some("dummy-model".into()),
+            Some("dummy-provider".into()),
+        )
+        .unwrap();
+        assert!(report.patch_extracted);
+        assert!(!report.applied);
+        assert!(fs::read_to_string(dir.join("candidate.patch"))
+            .unwrap()
+            .contains("+++ b/src/lib.rs"));
+        assert!(dir.join("proposal.json").is_file());
+        let _ = fs::remove_dir_all(dir);
     }
 }

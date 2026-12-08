@@ -57,6 +57,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Logical 99-role registry and deterministic routing.
 - [x] Bounded threaded task queue with configurable worker count and deterministic result ordering.
 - [x] Cooperative cancellation with deadline, cancelled-result telemetry, and provider-aware transient retries.
+- [x] Failure-matrix regression tests for 429, 5xx, timeout, transport, auth, input and budget errors; retry ceiling and cancellation boundary.
 - [x] Actual model calls for separate queued role contexts (Explorer, Analyst and Verifier prompts).
 - [x] Isolated prompt context, token accounting, disagreement preservation and worker telemetry.
 - [ ] Benchmark a small worker pool against provider quotas before scaling to 99.
@@ -74,6 +75,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 ## Stage 5 — Safe self-improvement and continuous operation
 
 - [x] Untrusted model proposal/diff generation outside the active checkout; never applies or executes the proposal.
+- [x] Local dummy-proposal test verifies fenced unified-diff extraction, artifact writing and `applied=false` without provider credentials.
 - [x] Candidate sandbox evaluator with snapshot, locked offline gates and automatic rollback on failure; no promotion.
 - [x] Immutable rollback snapshot and manifest in the manual candidate review workflow.
 - [x] Docker/network-isolated baseline/candidate validation workflow; no repository secrets or write token enter the test container.
