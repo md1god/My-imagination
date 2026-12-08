@@ -262,3 +262,9 @@ The open moderate GitHub advisory is on `My-imagination`, not `MD-automation`: `
 ### Multi-model confirmation aggregation
 
 For every pair of distinct model identities, the semantic verifier intersects the verified source URLs each model entailed. A pair qualifies only with at least two shared verified URLs whose records span at least two URL-host publisher identities. The result counts the union of models participating in any qualifying pair and unions those pairs' shared source URLs. It no longer stops at the first qualifying pair or hard-codes the confirming-model count to two. This does not imply all counted models agree with one another on every source; the per-model judgments remain available for audit.
+
+
+## Prediction ledger ordering
+
+- Prediction records are append-ordered by strictly increasing organism cycle number. Both append and load reject duplicate or backward cycle numbers, preserving the temporal meaning of the holdout split; malformed ordering fails closed rather than silently producing a misleading score.
+- The ledger is a single-writer runtime artifact. The ordering check is not a cross-process lock; concurrent writers must be serialized by the runner.
