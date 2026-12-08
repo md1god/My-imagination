@@ -86,7 +86,8 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 - API keys remain in the environment and are never written to the repository.
 - Web content and tool outputs are untrusted data, not executable instructions.
 - The current runtime does not autonomously edit its own source or model weights. The experiment subsystem only changes which already-free model is selected for a cycle; it cannot write code or alter model weights.
-- Any future code/model candidate must be generated in a separate temporary workspace, retain a rollback snapshot, run formatting/build/regression/held-out tests, produce a measurable scorecard, and remain unpromoted until an explicit human approval step. The candidate pipeline must never push to main automatically.
+- The manual Isolated Evolution Candidate Check workflow accepts a full candidate commit SHA, snapshots current main as a rollback artifact, snapshots the candidate and diff, runs rustfmt and dependency fetch before executing candidate code, then runs baseline and candidate build/tests inside a version-pinned Docker container with network disabled, read-only source, dropped capabilities, no secrets/token, and a separate writable target directory. It uploads scorecards and review artifacts only; it has contents:read and no promotion/push step.
+- The workflow does not generate candidates, modify main, create branches/PRs, or approve a candidate. A human must inspect the diff, scorecards and rollback snapshot and make any adoption decision manually. The workflow has not yet been run against a real candidate SHA.
 
 ## Functional limitations
 
@@ -97,6 +98,6 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 - Live web-tool success has not yet been demonstrated consistently with the current free OpenRouter model or the custom primary research agent. The gateway records failed attempts and does not promote them to evidence.
 - There is no autonomous SFT/LoRA/DPO training pipeline or candidate promotion flow.
 - The experiment framework is implemented and tested, but no baseline/candidate experiment has yet collected a sample or produced a real result.
-- The separate sandboxed source-candidate evaluation and explicit human approval/promotion mechanism is not implemented.
+- Candidate generation and a managed human-approval/promotion mechanism are not implemented; the current candidate workflow only evaluates a manually supplied commit and cannot adopt it.
 - A GitHub Actions runner is ephemeral, not a 24/7 daemon.
 - Operational self-monitoring is not evidence of subjective experience.

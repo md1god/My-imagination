@@ -67,11 +67,11 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 ## Stage 5 — Safe self-improvement and continuous operation
 
 - [ ] Candidate generation in an isolated temporary workspace.
-- [ ] Immutable rollback snapshot and manifest.
-- [ ] Docker/network-isolated candidate validation workflow that uses no repository secrets.
-- [ ] Format/build/regression/security/held-out evaluation.
-- [ ] Candidate scorecard with measured baseline comparison.
-- [ ] Explicit human approval before any promotion; no autonomous push to main.
+- [x] Immutable rollback snapshot and manifest in the manual candidate review workflow.
+- [x] Docker/network-isolated baseline/candidate validation workflow; no repository secrets or write token enter the test container.
+- [x] Format/build/locked-test evaluation and baseline-vs-candidate scorecards.
+- [ ] Run the candidate workflow against an actual candidate SHA and verify the artifact bundle.
+- [ ] Candidate generation and a structured human approval/promotion mechanism; no automatic promotion or push to main.
 - [ ] Managed scheduler with graceful shutdown, health checks, bounded resource budgets and monitoring.
 - [ ] Human approval for publishing, messaging, deletion, purchases, deployment and permission changes.
 
