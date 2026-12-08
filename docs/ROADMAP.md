@@ -220,3 +220,11 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Add regression tests for fair progression and goal-scoped ledger recovery.
 - [x] Verify the final formatting and locked test run: Rust CI #206 passed both jobs; 109 tests passed with 0 failures.
 - [ ] Validate a live batch of workers after free quota reset.
+
+
+## Worker dispatch correction — 2026-12-08
+
+- [x] Inspect run #39 and identify why the 20-worker execution step was skipped on manual dispatch: the optional `run_agents` input was absent/empty.
+- [x] Change both worker execution and ledger-validation conditions to default enabled; only an explicit `run_agents=false` skips the batch.
+- [ ] Verify the corrected workflow with a manual dispatch and inspect the actual worker ledger; a successful research-cycle job alone does not prove worker execution.
+- [ ] Wait for OpenRouter free quota availability before expecting LLM worker successes; run #39 received HTTP 429 and completed only an evidence-free offline cycle.
