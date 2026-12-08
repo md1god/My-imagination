@@ -8,6 +8,7 @@ mod engine;
 mod evaluation;
 mod evolution;
 mod experiment;
+mod functional_benchmark;
 mod gateway;
 mod global_workspace;
 mod identity;
@@ -40,6 +41,7 @@ Commands:
   organism status        Show persistent organism state
   organism reflect       Review saved episodes and state
   organism report        Generate evidence-linked report from semantic memory
+  organism bench         Measure functional indicators (broadcast, ablation, recall, calibration)
   organism cycle         Run one web research cycle
   organism run [N]       Run 1..5 bounded research/reflection cycles
   evolve assess <base> <candidate>
@@ -122,6 +124,21 @@ fn main() {
             "status" => organism::status(),
             "reflect" => organism::reflect(),
             "report" => organism::report(),
+            "bench" => functional_benchmark::run().map(|bench| {
+                println!(
+                    "Functional benchmark: broadcast_reach={} selected={} salience={:.3} compete_ms={} ablation_changed={} recall_hit={:?} prediction_samples={} brier={:?} skill={:?}",
+                    bench.broadcast_reach_councils,
+                    bench.selected_kind,
+                    bench.selected_salience,
+                    bench.compete_elapsed_ms,
+                    bench.ablation_changed_selection,
+                    bench.memory_recall_hit,
+                    bench.prediction_samples,
+                    bench.brier,
+                    bench.prediction_skill
+                );
+                println!("log: organism/functional_benchmark.json (functional indicators only; not evidence of consciousness)");
+            }),
             "cycle" => organism::cycle(),
             "run" => {
                 let n = args

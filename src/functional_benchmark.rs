@@ -1,0 +1,198 @@
+//! Preregistered-style functional indicator benchmark (offline, read-only).
+//!
+//! Aggregates already-implemented operational components into one report:
+//! Global Workspace broadcast reach/latency, a memory-input ablation of the
+//! deterministic competition, lexical memory recall of an open question,
+//! and Brier-scored forecast calibration from the prediction ledger.
+//!
+//! These are functional indicators only. They are not evidence of
+//! consciousness, subjective experience, recurrent neural processing, or
+//! claim truth, and broadcast targets are logical routing labels rather
+//! than independent model workers.
+
+use crate::global_workspace;
+use crate::organism::{now, OrganismState};
+use crate::prediction::{self, PredictionSummary};
+use crate::semantic_memory::{normalize_text, SemanticMemory};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::time::Instant;
+
+const KNOWLEDGE_PATH: &str = "organism/knowledge.jsonl";
+const KNOWLEDGE_BAK_PATH: &str = "organism/knowledge.jsonl.bak";
+const PREDICTIONS_PATH: &str = "organism/predictions.jsonl";
+const BENCHMARK_PATH: &str = "organism/functional_benchmark.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FunctionalBenchmark {
+    pub generated_at_unix: u64,
+    pub goal: String,
+    pub broadcast_reach_councils: usize,
+    pub broadcast_targets: Vec<u8>,
+    pub selected_kind: String,
+    pub selected_salience: f64,
+    pub compete_elapsed_ms: u64,
+    pub ablation_selected_kind_without_memory: String,
+    pub ablation_changed_selection: bool,
+    pub memory_recall_hit: Option<bool>,
+    pub prediction_samples: usize,
+    pub brier: Option<f64>,
+    pub prediction_skill: Option<f64>,
+    pub limits: Vec<String>,
+}
+
+fn kind_label(kind: global_workspace::CandidateKind) -> String {
+    kind.label_ar().to_string()
+}
+
+/// Measure the indicators against the supplied memory and prediction
+/// summary. Pure with respect to the supplied inputs (apart from timing):
+/// it never writes to memory, state, or the prediction ledger.
+pub fn measure(
+    memory: &SemanticMemory,
+    goal: &str,
+    predictions: Option<&PredictionSummary>,
+    now_unix: u64,
+) -> FunctionalBenchmark {
+    let started = Instant::now();
+    let decision = global_workspace::compete(1, goal, memory, now_unix);
+    let compete_elapsed_ms = started.elapsed().as_millis() as u64;
+
+    // Memory ablation: same deterministic competition with empty memory.
+    let empty_path = std::env::temp_dir().join(format!(
+        "md1-functional-bench-empty-{}.jsonl",
+        std::process::id()
+    ));
+    let empty_memory = SemanticMemory::load(&empty_path).unwrap_or_else(|_| {
+        SemanticMemory::load(std::env::temp_dir().join("md1-functional-bench-empty.jsonl"))
+            .expect("empty benchmark memory must load")
+    });
+    let ablated = global_workspace::compete(1, goal, &empty_memory, now_unix);
+    let _ = fs::remove_file(&empty_path);
+
+    // Memory integration probe: can lexical retrieval recover the record
+    // that owns the first open question, using that question as the query?
+    let memory_recall_hit = memory.open_questions().first().map(|probe| {
+        let probe_key = normalize_text(probe);
+        memory.relevant(probe, 3).iter().any(|record| {
+            normalize_text(&record.claim) == probe_key
+                || record
+                    .open_questions
+                    .iter()
+                    .any(|question| normalize_text(question) == probe_key)
+        })
+    });
+
+    FunctionalBenchmark {
+        generated_at_unix: now_unix,
+        goal: goal.to_string(),
+        broadcast_reach_councils: decision.broadcast_to_councils.len(),
+        broadcast_targets: decision.broadcast_to_councils.clone(),
+        selected_kind: kind_label(decision.selected.kind),
+        selected_salience: decision.selected.salience,
+        compete_elapsed_ms,
+        ablation_selected_kind_without_memory: kind_label(ablated.selected.kind),
+        ablation_changed_selection: ablated.selected.kind != decision.selected.kind,
+        memory_recall_hit,
+        prediction_samples: predictions.map(|summary| summary.samples).unwrap_or(0),
+        brier: predictions.map(|summary| summary.brier),
+        prediction_skill: predictions.map(|summary| summary.skill),
+        limits: vec![
+            "Functional indicators only; not evidence of consciousness or subjective experience."
+                .into(),
+            "Broadcast targets are logical council routing labels, not independent LLM workers."
+                .into(),
+            "The ablation removes memory input to the deterministic competition only; it is not a neural or recurrence ablation."
+                .into(),
+            "Calibration is scored against accepted-quotation outcomes, not claim truth."
+                .into(),
+        ],
+    }
+}
+
+/// Load persisted organism state/memory/predictions, measure, write
+/// `organism/functional_benchmark.json`, and return the report.
+pub fn run() -> Result<FunctionalBenchmark, String> {
+    let state = OrganismState::load()?;
+    let goal = state
+        .goals
+        .iter()
+        .filter(|goal| !goal.completed)
+        .max_by_key(|goal| goal.priority)
+        .map(|goal| goal.description.clone())
+        .unwrap_or_default();
+    let memory = SemanticMemory::load_recovering(KNOWLEDGE_PATH, KNOWLEDGE_BAK_PATH)?;
+    let records = prediction::load(PREDICTIONS_PATH)?;
+    let summary = prediction::summarize(&records);
+    let benchmark = measure(&memory, &goal, summary.as_ref(), now());
+    fs::create_dir_all("organism").map_err(|e| e.to_string())?;
+    fs::write(
+        BENCHMARK_PATH,
+        serde_json::to_vec_pretty(&benchmark).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(benchmark)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prediction::PredictionRecord;
+    use crate::semantic_memory::{KnowledgeDraft, KnowledgeKind};
+
+    #[test]
+    fn measure_reports_broadcast_recall_and_calibration_indicators() {
+        let path =
+            std::env::temp_dir().join(format!("md1-fbench-{}-{}.jsonl", std::process::id(), now()));
+        let mut memory = SemanticMemory::load(&path).unwrap();
+        memory
+            .upsert(
+                KnowledgeDraft::new(
+                    KnowledgeKind::Question,
+                    "what evidence supports the orbital claim?",
+                ),
+                100,
+            )
+            .unwrap();
+        let records = vec![
+            PredictionRecord {
+                cycle: 1,
+                predicted: 0.5,
+                outcome: true,
+                history_len: 0,
+            },
+            PredictionRecord {
+                cycle: 2,
+                predicted: 0.5,
+                outcome: false,
+                history_len: 1,
+            },
+        ];
+        let summary = prediction::summarize(&records).unwrap();
+        let bench = measure(&memory, "orbital claim evidence", Some(&summary), 200);
+        assert!(bench.broadcast_reach_councils > 0);
+        assert_eq!(bench.prediction_samples, 2);
+        assert_eq!(bench.brier, Some(0.25));
+        assert_eq!(bench.memory_recall_hit, Some(true));
+        assert!(bench
+            .limits
+            .iter()
+            .any(|line| line.contains("not evidence of consciousness")));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn measure_with_empty_memory_and_no_predictions_is_well_defined() {
+        let path = std::env::temp_dir().join(format!(
+            "md1-fbench-empty-{}-{}.jsonl",
+            std::process::id(),
+            now()
+        ));
+        let memory = SemanticMemory::load(&path).unwrap();
+        let bench = measure(&memory, "any goal", None, 200);
+        assert_eq!(bench.prediction_samples, 0);
+        assert_eq!(bench.brier, None);
+        assert_eq!(bench.memory_recall_hit, None);
+        let _ = fs::remove_file(&path);
+    }
+}

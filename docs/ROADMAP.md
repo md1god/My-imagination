@@ -137,7 +137,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [ ] Verify the next live cycle yields parsed evidence candidates, exact quote matches, two distinct affirmative verifier judgments, and a fully validated persistent-state commit.
 
 
-- [ ] Build a preregistered consciousness-indicator benchmark across multiple theories; measure broadcast reach/latency, recurrent-processing ablations, metacognitive calibration, memory integration, and self-model prediction accuracy. Report indicators only, never proof of subjective experience.
+- [ ] Build a preregistered consciousness-indicator benchmark across multiple theories; measure broadcast reach/latency, recurrent-processing ablations, metacognitive calibration, memory integration, and self-model prediction accuracy. Report indicators only, never proof of subjective experience. (Offline indicator harness implemented as `organism bench` → `organism/functional_benchmark.json`: broadcast reach/selection salience, compete latency, memory-input ablation effect, open-question recall hit, and Brier calibration from the prediction ledger. Cross-theory preregistration, recurrent-processing ablations beyond memory-input removal, and adversarial controls remain unimplemented.)
 - [ ] Include theory-adversarial tests and negative controls; account for the 2025 COGITATE results challenging key predictions of both GNWT and IIT (https://www.nature.com/articles/s41586-025-08888-1).
 
 
