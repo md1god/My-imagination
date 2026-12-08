@@ -284,3 +284,8 @@ Each model judgment now records the exact verified source URL it assessed. A `su
 ## Worker-output validation hardening — 2026-12-08
 
 The LLM worker JSON gate now validates field types and content, not just key presence: `claim`, `risk`, and `next_action` must be non-empty strings; `evidence_needed` must be an array containing only non-empty strings. Regression cases cover empty strings, nulls, and non-string evidence items. A syntactically valid JSON object with malformed field values is no longer counted as a successful worker run. This checks output structure only; it does not verify factual claims or source provenance.
+
+
+## Fair resumable worker scheduling — 2026-12-08
+
+The 99-agent queue now tracks both attempted and successful IDs per exact goal. Every not-yet-attempted agent is scheduled before retrying earlier failures. Once all 99 have had a first attempt, unsuccessful agents become eligible for retries. This prevents a persistent provider outage affecting the first batch from starving agents 21–99 indefinitely. Regression tests cover first-attempt fairness, retry-after-first-pass, and goal-scoped ledger recovery.
