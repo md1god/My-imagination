@@ -444,7 +444,7 @@ impl ModelGateway {
                 "opencode",
                 "run",
                 "--agent",
-                "explore",
+                "research",
                 "--format",
                 "json",
                 "--model",
@@ -701,8 +701,13 @@ fn opencode_config_content() -> String {
             { "action": "websearch", "resource": "*", "effect": "allow" },
             { "action": "webfetch", "resource": "*", "effect": "allow" }
         ],
+        "default_agent": "research",
         "agents": {
-            "explore": {
+            "research": {
+                "description": "Read-only evidence research. Search the web, fetch result pages, and report exact quotations.",
+                "mode": "primary",
+                "steps": 8,
+                "system": "You are a source-first research agent. Before any final response, call websearch at least once, then call webfetch on one or more HTTPS URLs returned by websearch. Do not invent searches, URLs or quotations. If a tool fails, report the failure and do not present unsourced claims as evidence. Return the requested structured result only after the tool calls.",
                 "permissions": [
                     { "action": "*", "resource": "*", "effect": "deny" },
                     { "action": "websearch", "resource": "*", "effect": "allow" },
@@ -1102,13 +1107,20 @@ mod tests {
         assert_eq!(rules[2]["action"], "webfetch");
         assert_eq!(rules[2]["effect"], "allow");
 
-        let explore_rules = config["agents"]["explore"]["permissions"]
+        assert_eq!(config["default_agent"], "research");
+        assert_eq!(config["agents"]["research"]["mode"], "primary");
+        assert_eq!(config["agents"]["research"]["steps"], 8);
+        assert!(config["agents"]["research"]["system"]
+            .as_str()
+            .unwrap()
+            .contains("call websearch"));
+        let research_rules = config["agents"]["research"]["permissions"]
             .as_array()
             .unwrap();
-        assert_eq!(explore_rules.len(), 3);
-        assert_eq!(explore_rules[0]["effect"], "deny");
-        assert_eq!(explore_rules[1]["action"], "websearch");
-        assert_eq!(explore_rules[2]["action"], "webfetch");
+        assert_eq!(research_rules.len(), 3);
+        assert_eq!(research_rules[0]["effect"], "deny");
+        assert_eq!(research_rules[1]["action"], "websearch");
+        assert_eq!(research_rules[2]["action"], "webfetch");
     }
 
     #[test]
