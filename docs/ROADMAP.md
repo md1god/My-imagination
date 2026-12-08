@@ -252,3 +252,11 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 
 The earlier notification burst (#202–#205 and companion run #37) was traced to rustfmt mismatches during rapid source commits. The formatting was corrected and later CI runs #206 and #216 passed; run #216 includes the publisher-independence regression tests.
+
+
+## Worker quota handling — 2026-12-08
+
+- [x] Inspect manual run #40 ledger: 20 scheduled records, 0 successful, 8 provider errors and 12 cancelled; the provider reported the OpenRouter free daily quota exhausted.
+- [x] Add a shared quota circuit breaker: explicit daily-quota errors stop further queue scheduling; queued tasks retain a distinct cancellation reason; generic per-minute 429s do not trip the breaker.
+- [ ] Verify the quota breaker with a live free-tier quota event and confirm queued tasks stop after the first concurrent wave.
+- [ ] Re-run a healthy provider batch and measure successful workers before claiming progress toward 99 completed agents.

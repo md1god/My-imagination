@@ -226,3 +226,8 @@ The companion workflow must interpret the optional `run_agents` dispatch input a
 ## Publisher identity and independence
 
 The provenance layer derives publisher identity from the canonical HTTPS URL host and overwrites any publisher label supplied by a model/search result. The independent-publisher count uses only this URL-derived identity. This closes a source-independence spoofing path in which two URLs on one host could be assigned different model-generated publisher names. Host diversity is only a conservative proxy: distinct hosts may share corporate ownership or editorial control, so it is not proof of source independence.
+
+
+## Worker quota circuit breaker
+
+The agent runtime shares a cancellation token across its bounded worker pool. A worker error containing an explicit daily free-tier quota marker trips a separate quota_exhausted flag and cancels the shared queue. Already-running provider calls finish under their own timeout; queued records are written as cancelled with the reason "cancelled after provider daily quota exhaustion". A generic HTTP 429 is not enough to trip this breaker because it may be a short-window rate limit. This is load shedding, not a claim that any cancelled agent completed its task.

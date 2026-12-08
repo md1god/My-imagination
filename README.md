@@ -305,3 +305,8 @@ Inspection of companion workflow run #39 showed that the research cycle complete
 ## Source-independence hardening — 2026-12-08
 
 Publisher diversity is now derived from each verified canonical HTTPS URL host, never trusted from a publisher label supplied by a model or search result. This prevents two pages on one host from claiming different publisher names to satisfy the independent-publisher gate. The stored publisher field is overwritten from the URL during provenance verification. This remains a conservative host-level heuristic: different hosts can still share ownership, and host diversity is not proof of editorial or epistemic independence. Regression tests cover forged same-host labels and distinct hosts with an identical supplied label.
+
+
+### Worker quota circuit breaker
+
+The bounded agent queue now stops scheduling new tasks as soon as a worker identifies an explicit provider daily-quota exhaustion (free-models-per-day, openrouter_free_tier_daily, or the configured daily token-budget marker). Already-running calls remain bounded by their provider timeout; queued tasks are checkpointed as cancelled with an explicit quota reason. This avoids spending the rest of the batch repeatedly calling a provider that has declared its daily allowance exhausted. Generic per-minute 429s remain distinct and are not classified as daily quota exhaustion.

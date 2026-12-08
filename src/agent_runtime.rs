@@ -220,12 +220,22 @@ fn worker_output_is_structured(answer: &str) -> bool {
         && non_empty_string("next_action")
 }
 
+fn daily_quota_error(output: &str) -> bool {
+    let lower = output.to_ascii_lowercase();
+    [
+        "free-models-per-day",
+        "openrouter_free_tier_daily",
+        "free tier daily limit",
+        "daily quota exhausted",
+        "daily token budget",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
 fn retryable_error(output: &str) -> bool {
     let lower = output.to_ascii_lowercase();
-    if lower.contains("free-models-per-day")
-        || lower.contains("openrouter_free_tier_daily")
-        || lower.contains("daily token budget")
-    {
+    if daily_quota_error(&lower) {
         return false;
     }
     [
@@ -271,6 +281,7 @@ fn cancelled_record(agent: &Agent, goal: &str, reason: &str) -> AgentRunRecord {
 #[derive(Clone)]
 pub struct CancellationToken {
     cancelled: Arc<AtomicBool>,
+    quota_exhausted: Arc<AtomicBool>,
     deadline: Instant,
 }
 
@@ -278,12 +289,24 @@ impl CancellationToken {
     pub fn with_timeout(timeout: Duration) -> Self {
         Self {
             cancelled: Arc::new(AtomicBool::new(false)),
+            quota_exhausted: Arc::new(AtomicBool::new(false)),
             deadline: Instant::now() + timeout,
         }
     }
 
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+    }
+
+    /// Stop queued work immediately when the provider reports a daily quota
+    /// exhaustion; this is not a transient error and must not fan out retries.
+    pub fn cancel_for_quota(&self) {
+        self.quota_exhausted.store(true, Ordering::SeqCst);
+        self.cancel();
+    }
+
+    pub fn quota_exhausted(&self) -> bool {
+        self.quota_exhausted.load(Ordering::SeqCst)
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -321,6 +344,12 @@ fn run_with_retry(
             next.attempts, max_attempts
         );
         last = next;
+    }
+    if last.status == "error" && daily_quota_error(&last.output) {
+        // All worker threads share this token. Once one request proves that
+        // the provider's daily free quota is exhausted, stop feeding the same
+        // unavailable provider and checkpoint the queued tasks as cancelled.
+        cancel.cancel_for_quota();
     }
     last.duration_ms = started.elapsed().as_millis() as u64;
     last
@@ -401,7 +430,12 @@ pub fn run_agents_with_token(
             let agent = queue.lock().ok().and_then(|mut tasks| tasks.pop_front());
             let Some(agent) = agent else { break };
             let record = if cancel.is_cancelled() {
-                cancelled_record(&agent, &goal, "queue cancelled by timeout or caller")
+                let reason = if cancel.quota_exhausted() {
+                    "cancelled after provider daily quota exhaustion"
+                } else {
+                    "queue cancelled by timeout or caller"
+                };
+                cancelled_record(&agent, &goal, reason)
             } else {
                 run_with_retry(brain.as_ref().as_ref(), &agent, &goal, &cancel)
             };
@@ -520,6 +554,26 @@ mod tests {
         assert!(!worker_output_is_structured(
             r#"{"claim":"x","evidence_needed":[],"risk":"low","next_action":" "}"#
         ));
+    }
+
+    #[test]
+    fn daily_quota_errors_are_non_retryable_and_stop_the_shared_queue() {
+        let quota = "OpenRouter rate limit exceeded: free-models-per-day";
+        assert!(daily_quota_error(quota));
+        assert!(!retryable_error(quota));
+        assert!(!daily_quota_error("HTTP 429: rate limit per minute"));
+        let token = CancellationToken::with_timeout(Duration::from_secs(60));
+        token.cancel_for_quota();
+        assert!(token.is_cancelled());
+        assert!(token.quota_exhausted());
+    }
+
+    #[test]
+    fn ordinary_cancellation_does_not_claim_quota_exhaustion() {
+        let token = CancellationToken::with_timeout(Duration::from_secs(60));
+        token.cancel();
+        assert!(token.is_cancelled());
+        assert!(!token.quota_exhausted());
     }
 
     #[test]
