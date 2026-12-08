@@ -2,9 +2,9 @@ use crate::brain::Brain;
 use crate::council::{all_agents, Agent, AgentRole};
 use crate::organism::{append_episode, now, Episode};
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -52,6 +52,38 @@ fn prompt_for(agent: &Agent, goal: &str) -> String {
         "You are agent #{} ({} / {}). Goal: {}. Return STRICT JSON with keys: claim, evidence_needed (array), risk, next_action. Be conservative. No claims of consciousness or subjective experience. Do not invent sources.",
         agent.id, role_label(agent.role), agent.council_name, goal
     )
+}
+
+fn completed_agent_ids(path: &Path, goal: &str) -> Result<HashSet<u16>, String> {
+    if !path.exists() {
+        return Ok(HashSet::new());
+    }
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut completed = HashSet::new();
+    for (index, line) in BufReader::new(file).lines().enumerate() {
+        let line = line.map_err(|error| error.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let record: AgentRunRecord = serde_json::from_str(&line)
+            .map_err(|error| format!("invalid agent run record at line {}: {error}", index + 1))?;
+        if record.goal == goal && record.status == "ok" {
+            completed.insert(record.agent_id);
+        }
+    }
+    Ok(completed)
+}
+
+fn select_pending_agents(
+    agents: Vec<Agent>,
+    completed: &HashSet<u16>,
+    batch_size: usize,
+) -> Vec<Agent> {
+    agents
+        .into_iter()
+        .filter(|agent| !completed.contains(&agent.id))
+        .take(batch_size)
+        .collect()
 }
 
 fn write_record(path: &Path, record: &AgentRunRecord) -> Result<(), String> {
@@ -133,6 +165,12 @@ fn run_one(brain: Option<&Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
 
 fn retryable_error(output: &str) -> bool {
     let lower = output.to_ascii_lowercase();
+    if lower.contains("free-models-per-day")
+        || lower.contains("openrouter_free_tier_daily")
+        || lower.contains("daily token budget")
+    {
+        return false;
+    }
     [
         "timeout",
         "timed out",
@@ -275,13 +313,25 @@ pub fn run_agents_with_token(
 ) -> Result<Vec<AgentRunRecord>, String> {
     let run_started = Instant::now();
     let max_agents = max_agents.clamp(1, MAX_AGENTS);
-    let mut agents = all_agents();
-    agents.truncate(max_agents);
-    let brain = Arc::new(Brain::try_new_with_model_override(model_override)?);
+    let all = all_agents();
+    let total_registered_agents = all.len();
+    let out_path = Path::new("organism/agent_runs.jsonl");
+    let completed_before = completed_agent_ids(out_path, goal)?;
+    let agents = select_pending_agents(all, &completed_before, max_agents);
+    let scheduled_agents = agents.len();
+    let brain = if scheduled_agents > 0 {
+        Arc::new(Brain::try_new_with_model_override(model_override)?)
+    } else {
+        Arc::new(None)
+    };
     let queue = Arc::new(Mutex::new(VecDeque::from(agents)));
     let goal = Arc::new(goal.to_string());
     let (sender, receiver) = mpsc::channel();
-    let worker_count = configured_parallelism(max_agents);
+    let worker_count = if scheduled_agents == 0 {
+        0
+    } else {
+        configured_parallelism(scheduled_agents)
+    };
     let mut handles = Vec::with_capacity(worker_count);
 
     for _ in 0..worker_count {
@@ -313,7 +363,6 @@ pub fn run_agents_with_token(
     }
     records.sort_by_key(|record| record.agent_id);
 
-    let out_path = Path::new("organism/agent_runs.jsonl");
     for record in &records {
         write_record(out_path, record)?;
         let _ = append_episode(&Episode {
@@ -344,7 +393,14 @@ pub fn run_agents_with_token(
         "timestamp_unix": now(),
         "goal": goal.as_str(),
         "requested_agents": max_agents,
-        "completed_agents": records.len(),
+        "scheduled_agents": scheduled_agents,
+        "completed_this_run": records.len(),
+        "already_completed_for_goal": completed_before.len(),
+        "completed_for_goal": completed_before.len() + records.iter().filter(|r| r.status == "ok").count(),
+        "remaining_for_goal": total_registered_agents.saturating_sub(
+            completed_before.len() + records.iter().filter(|r| r.status == "ok").count()
+        ),
+        "total_registered_agents": total_registered_agents,
         "parallelism": worker_count,
         "queue_bounded": true,
         "elapsed_ms": elapsed_ms,
@@ -398,6 +454,8 @@ mod tests {
             "authentication failed",
             "invalid request body",
             "daily token budget exhausted",
+            "rate limit exceeded: free-models-per-day",
+            "openrouter_free_tier_daily",
             "permission denied",
         ];
         for error in permanent {
@@ -410,6 +468,44 @@ mod tests {
         assert!(should_retry("429 too many requests", 1, 3, false));
         assert!(!should_retry("429 too many requests", 3, 3, false));
         assert!(!should_retry("429 too many requests", 1, 3, true));
+    }
+
+    #[test]
+    fn resumable_queue_skips_only_successful_agents_for_the_same_goal() {
+        let agents = all_agents();
+        let completed: HashSet<u16> = (1..=20).collect();
+        let pending = select_pending_agents(agents, &completed, 20);
+        assert_eq!(pending.len(), 20);
+        assert_eq!(pending.first().map(|agent| agent.id), Some(21));
+        assert_eq!(pending.last().map(|agent| agent.id), Some(40));
+    }
+
+    #[test]
+    fn completed_agent_ids_are_loaded_from_the_persistent_jsonl_ledger() {
+        let path = std::env::temp_dir().join(format!(
+            "my-imagination-agent-runs-{}-{}.jsonl",
+            std::process::id(),
+            now()
+        ));
+        let agents = all_agents();
+        let mut success = base_record(&agents[0], "goal-a");
+        success.status = "ok".into();
+        let mut failed = base_record(&agents[1], "goal-a");
+        failed.status = "error".into();
+        let mut other_goal = base_record(&agents[2], "goal-b");
+        other_goal.status = "ok".into();
+        let content = [
+            serde_json::to_string(&success).unwrap(),
+            serde_json::to_string(&failed).unwrap(),
+            serde_json::to_string(&other_goal).unwrap(),
+        ]
+        .join("\n");
+        fs::write(&path, content + "\n").unwrap();
+        let completed = completed_agent_ids(&path, "goal-a").unwrap();
+        assert!(completed.contains(&agents[0].id));
+        assert!(!completed.contains(&agents[1].id));
+        assert!(!completed.contains(&agents[2].id));
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
