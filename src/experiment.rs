@@ -169,7 +169,9 @@ pub fn assignment_from_env() -> Result<Option<ExperimentAssignment>, String> {
 
     let provider = std::env::var("MD1_PROVIDER").unwrap_or_default();
     if !provider.is_empty() && provider != "opencode-cli" && provider != "opencode" {
-        return Err("التجارب تتطلب MD1_PROVIDER=opencode-cli كي تبقى أدوات البحث والجلب موثقة.".into());
+        return Err(
+            "التجارب تتطلب MD1_PROVIDER=opencode-cli كي تبقى أدوات البحث والجلب موثقة.".into(),
+        );
     }
 
     let group = match requested_group.trim().to_ascii_lowercase().as_str() {
@@ -200,18 +202,8 @@ pub fn analyze(id: &str) -> Result<ExperimentResult, String> {
     validate_id(id)?;
     let spec = read_spec(id)?;
     let model = PerformanceSelfModel::load_recovering(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH)?;
-    let baseline = collect_group(
-        &model.recent,
-        &spec,
-        "baseline",
-        &spec.baseline_model,
-    );
-    let candidate = collect_group(
-        &model.recent,
-        &spec,
-        "candidate",
-        &spec.candidate_model,
-    );
+    let baseline = collect_group(&model.recent, &spec, "baseline", &spec.baseline_model);
+    let candidate = collect_group(&model.recent, &spec, "candidate", &spec.candidate_model);
     let effect = match (baseline.success_rate, candidate.success_rate) {
         (Some(base), Some(treatment)) => Some(treatment - base),
         _ => None,
@@ -289,8 +281,8 @@ fn collect_group(
             result.failures = result.failures.saturating_add(1);
         }
     }
-    result.success_rate = (result.samples > 0)
-        .then(|| result.successes as f64 / result.samples as f64);
+    result.success_rate =
+        (result.samples > 0).then(|| result.successes as f64 / result.samples as f64);
     result
 }
 
@@ -332,9 +324,12 @@ fn results_path(id: &str) -> Result<PathBuf, String> {
 fn validate_id(id: &str) -> Result<(), String> {
     if id.is_empty()
         || id.len() > 48
-        || !id
-            .chars()
-            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_' || character == '-')
+        || !id.chars().all(|character| {
+            character.is_ascii_lowercase()
+                || character.is_ascii_digit()
+                || character == '_'
+                || character == '-'
+        })
     {
         return Err("معرّف التجربة يجب أن يحتوي فقط على a-z و0-9 و_ و- وبحد أقصى 48 حرفًا.".into());
     }
@@ -447,26 +442,24 @@ mod tests {
             min_samples_per_group: 5,
             registered_at_unix: 1,
         };
-        let samples = vec![
-            CycleMetrics {
-                cycle: 1,
-                used_cloud: true,
-                search_attempts: 1,
-                completed_search_calls: 1,
-                search_results: 1,
-                fetch_attempts: 0,
-                completed_fetch_calls: 0,
-                fetched_pages: 0,
-                accepted_quotes: 0,
-                tool_errors: vec![],
-                input_tokens: 1,
-                output_tokens: 1,
-                outcome: "unverified".into(),
-                experiment_id: "test".into(),
-                experiment_group: "baseline".into(),
-                model_id: "openrouter/a:free".into(),
-            }
-        ];
+        let samples = vec![CycleMetrics {
+            cycle: 1,
+            used_cloud: true,
+            search_attempts: 1,
+            completed_search_calls: 1,
+            search_results: 1,
+            fetch_attempts: 0,
+            completed_fetch_calls: 0,
+            fetched_pages: 0,
+            accepted_quotes: 0,
+            tool_errors: vec![],
+            input_tokens: 1,
+            output_tokens: 1,
+            outcome: "unverified".into(),
+            experiment_id: "test".into(),
+            experiment_group: "baseline".into(),
+            model_id: "openrouter/a:free".into(),
+        }];
         let baseline = collect_group(&samples, &spec, "baseline", "openrouter/a:free");
         let candidate = collect_group(&samples, &spec, "candidate", "openrouter/b:free");
         assert_eq!(baseline.samples, 1);

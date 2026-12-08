@@ -513,7 +513,10 @@ pub fn cycle() -> Result<(), String> {
                 "\nExperiment: id={} group={} model={}",
                 assignment.id,
                 assignment.group,
-                assignment.model_override.as_deref().unwrap_or("unspecified")
+                assignment
+                    .model_override
+                    .as_deref()
+                    .unwrap_or("unspecified")
             )
         })
         .unwrap_or_default();
