@@ -35,6 +35,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Keyless TinyFish web-search configuration and read-only webfetch.
 - [x] Exact quote-to-fetched-page matching.
 - [x] Failed tool-call telemetry and redacted error categories.
+- [x] Quote-provenance rejection diagnostics with no rejected page/quote text retained.
 - [ ] Canonical source records including publisher, publication date and paragraph/locator.
 - [ ] Source deduplication and independence scoring.
 - [ ] Independent claim/quotation verification.

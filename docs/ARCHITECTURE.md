@@ -41,6 +41,7 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 - The CLI receives a real temporary project opencode.json and a custom primary research agent. Each request runs from an isolated temporary working directory with temporary HOME/XDG paths; the repository source is not the CLI working directory. Only websearch and webfetch are allowed; shell/read/edit/write/other tool actions are denied. The temporary tree is removed after the CLI exits.
 - Tool telemetry distinguishes attempts, completed operations, search results, fetched pages and sanitized failure categories.
 - An attempted search is not a search result. A completed tool event is not automatically accepted as evidence.
+- Quote-gate diagnostics count invalid HTTPS URLs, URLs absent from the search results, pages not fetched, quotations shorter than 24 characters, and text mismatches. Only aggregate counters are retained; rejected quote/page text is not copied into diagnostics.
 
 ## Research lifecycle
 
@@ -94,7 +95,7 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 - The 99 agents are logical records; a small actual multi-agent model runtime is not yet implemented.
 - The current scheduler is deterministic, not an async worker queue.
 - Semantic retrieval is lexical/Jaccard, not embeddings or a production knowledge graph.
-- Quote provenance is checked; independent semantic verification across multiple sources remains unfinished.
+- Quote provenance is checked, with sanitized rejection counters; independent semantic verification across multiple sources remains unfinished.
 - Live web-tool success has not yet been demonstrated consistently with the current free OpenRouter model or the custom primary research agent. The gateway records failed attempts and does not promote them to evidence.
 - There is no autonomous SFT/LoRA/DPO training pipeline or candidate promotion flow.
 - The experiment framework is implemented and tested, but no baseline/candidate experiment has yet collected a sample or produced a real result.
