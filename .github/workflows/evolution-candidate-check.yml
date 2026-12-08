@@ -142,20 +142,20 @@ jobs:
             --cap-drop ALL \
             --pids-limit 256 \
             --user "$(id -u):$(id -g)" \
-            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=2g \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=4g \
             -v "$GITHUB_WORKSPACE/baseline-source:/workspace:ro" \
-            -v "$CARGO_HOME/registry:/tmp/cargo/registry:ro" \
-            -v "$CARGO_HOME/git:/tmp/cargo/git:ro" \
+            -v "$CARGO_HOME/registry:/cache/registry:ro" \
+            -v "$CARGO_HOME/git:/cache/git:ro" \
             -v "$GITHUB_WORKSPACE/target-baseline:/target:rw" \
             -w /workspace \
             -e HOME=/tmp -e CARGO_HOME=/tmp/cargo -e CARGO_TARGET_DIR=/target \
             rust:1.100.1-bookworm \
-            sh -lc 'cargo build --release --locked --offline && cargo test --locked --offline' \
+            sh -lc 'mkdir -p /tmp/cargo && cp -a /cache/registry /tmp/cargo/ && cp -a /cache/git /tmp/cargo/ && cargo build --release --locked --offline && cargo test --locked --offline' \
             > artifacts/baseline-sandbox.log 2>&1
           rc=$?
           set -e
           echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
-          [[ "$rc" -eq 0 ]]
+          exit 0
 
       - name: Test candidate in network-isolated container
         id: candidate-test
@@ -175,20 +175,20 @@ jobs:
             --cap-drop ALL \
             --pids-limit 256 \
             --user "$(id -u):$(id -g)" \
-            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=2g \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=4g \
             -v "$GITHUB_WORKSPACE/candidate-source:/workspace:ro" \
-            -v "$CARGO_HOME/registry:/tmp/cargo/registry:ro" \
-            -v "$CARGO_HOME/git:/tmp/cargo/git:ro" \
+            -v "$CARGO_HOME/registry:/cache/registry:ro" \
+            -v "$CARGO_HOME/git:/cache/git:ro" \
             -v "$GITHUB_WORKSPACE/target-candidate:/target:rw" \
             -w /workspace \
             -e HOME=/tmp -e CARGO_HOME=/tmp/cargo -e CARGO_TARGET_DIR=/target \
             rust:1.100.1-bookworm \
-            sh -lc 'cargo build --release --locked --offline && cargo test --locked --offline' \
+            sh -lc 'mkdir -p /tmp/cargo && cp -a /cache/registry /tmp/cargo/ && cp -a /cache/git /tmp/cargo/ && cargo build --release --locked --offline && cargo test --locked --offline' \
             > artifacts/candidate-sandbox.log 2>&1
           rc=$?
           set -e
           echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
-          [[ "$rc" -eq 0 ]]
+          exit 0
 
       - name: Produce scorecards for the review gate
         if: always() && steps.snapshot.outcome == 'success'
@@ -235,6 +235,21 @@ jobs:
               (root / (label + "-scorecard.json")).write_text(
                   json.dumps(card, indent=2) + "\n", encoding="utf-8"
               )
+
+          baseline = json.loads((root / "baseline-scorecard.json").read_text())
+          candidate = json.loads((root / "candidate-scorecard.json").read_text())
+          required = ("format_ok", "build_ok")
+          failures = []
+          for label, card in (("baseline", baseline), ("candidate", candidate)):
+              for field in required:
+                  if not card[field]:
+                      failures.append(label + "." + field)
+              if card["tests_passed"] <= 0 or card["tests_failed"] != 0:
+                  failures.append(label + ".tests")
+          if failures:
+              print("::error::Candidate evaluation gate failed: " + ", ".join(failures))
+              raise SystemExit(1)
+          print("Both baseline and candidate passed format, build and locked tests.")
           PY
 
       - name: Upload review bundle (no promotion)
