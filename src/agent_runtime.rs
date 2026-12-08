@@ -145,22 +145,50 @@ fn run_one(brain: Option<&Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
         };
     };
     match brain.research_with_search_limit(&prompt_for(agent, goal), 0) {
-        Ok(result) => AgentRunRecord {
-            status: "ok".into(),
-            model: Some(result.model),
-            provider: Some(result.provider),
-            input_tokens: result.input_tokens,
-            output_tokens: result.output_tokens,
-            tool_errors: result.tool_errors,
-            output: result.answer.chars().take(2000).collect(),
-            ..base
-        },
+        Ok(result) => {
+            let output = result.answer.chars().take(2000).collect::<String>();
+            if worker_output_is_structured(&result.answer) {
+                AgentRunRecord {
+                    status: "ok".into(),
+                    model: Some(result.model),
+                    provider: Some(result.provider),
+                    input_tokens: result.input_tokens,
+                    output_tokens: result.output_tokens,
+                    tool_errors: result.tool_errors,
+                    output,
+                    ..base
+                }
+            } else {
+                AgentRunRecord {
+                    status: "error".into(),
+                    model: Some(result.model),
+                    provider: Some(result.provider),
+                    input_tokens: result.input_tokens,
+                    output_tokens: result.output_tokens,
+                    tool_errors: result.tool_errors,
+                    output,
+                    note: "worker response did not match the required JSON schema; not checkpointed".into(),
+                    ..base
+                }
+            }
+        }
         Err(error) => AgentRunRecord {
             status: "error".into(),
             output: error.chars().take(500).collect(),
             ..base
         },
     }
+}
+
+fn worker_output_is_structured(answer: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(answer.trim()) else {
+        return false;
+    };
+    value.is_object()
+        && value.get("claim").is_some()
+        && value.get("evidence_needed").is_some_and(serde_json::Value::is_array)
+        && value.get("risk").is_some()
+        && value.get("next_action").is_some()
 }
 
 fn retryable_error(output: &str) -> bool {
@@ -435,6 +463,17 @@ mod tests {
         let p = prompt_for(&a, "test goal");
         assert!(p.contains("Explorer"));
         assert!(p.contains("No claims of consciousness"));
+    }
+
+    #[test]
+    fn worker_output_must_match_the_declared_json_schema() {
+        assert!(worker_output_is_structured(
+            r#"{"claim":"x","evidence_needed":[],"risk":"low","next_action":"verify"}"#
+        ));
+        assert!(!worker_output_is_structured("A plausible paragraph is not structured evidence."));
+        assert!(!worker_output_is_structured(
+            r#"{"claim":"x","evidence_needed":"not-an-array","risk":"low","next_action":"verify"}"#
+        ));
     }
 
     #[test]
