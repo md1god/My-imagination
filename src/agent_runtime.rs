@@ -167,7 +167,9 @@ fn run_one(brain: Option<&Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
                     output_tokens: result.output_tokens,
                     tool_errors: result.tool_errors,
                     output,
-                    note: "worker response did not match the required JSON schema; not checkpointed".into(),
+                    note:
+                        "worker response did not match the required JSON schema; not checkpointed"
+                            .into(),
                     ..base
                 }
             }
@@ -186,7 +188,9 @@ fn worker_output_is_structured(answer: &str) -> bool {
     };
     value.is_object()
         && value.get("claim").is_some()
-        && value.get("evidence_needed").is_some_and(serde_json::Value::is_array)
+        && value
+            .get("evidence_needed")
+            .is_some_and(serde_json::Value::is_array)
         && value.get("risk").is_some()
         && value.get("next_action").is_some()
 }
@@ -470,7 +474,9 @@ mod tests {
         assert!(worker_output_is_structured(
             r#"{"claim":"x","evidence_needed":[],"risk":"low","next_action":"verify"}"#
         ));
-        assert!(!worker_output_is_structured("A plausible paragraph is not structured evidence."));
+        assert!(!worker_output_is_structured(
+            "A plausible paragraph is not structured evidence."
+        ));
         assert!(!worker_output_is_structured(
             r#"{"claim":"x","evidence_needed":"not-an-array","risk":"low","next_action":"verify"}"#
         ));
