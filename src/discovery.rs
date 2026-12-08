@@ -842,10 +842,7 @@ pub fn explore(
                         );
                     }
                     Err(error) => {
-                        eprintln!(
-                            "evidence-output: extraction_fallback=false error={}",
-                            error
-                        );
+                        eprintln!("evidence-output: extraction_fallback=false error={}", error);
                     }
                 }
             }
