@@ -9,7 +9,13 @@
 //! No Anthropic, paid-model fallback, local model server, or model weights.
 
 use serde_json::{json, Value};
-use std::{collections::HashSet, process::Command, time::Duration};
+use std::{
+    collections::HashSet,
+    fs,
+    path::PathBuf,
+    process::Command,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 const OPENCODE_MODELS_URL: &str = "https://opencode.ai/zen/v1/models";
 const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
@@ -458,8 +464,16 @@ impl ModelGateway {
         };
 
         let permission_config = opencode_config_content();
+        let workspace = OpenCodeWorkspace::create(&permission_config).map_err(|message| RequestError {
+            message: format!("تعذر إعداد مساحة OpenCode المؤقتة: {message}"),
+            retryable: false,
+        })?;
         let model_arg = model.clone();
         let timeout_secs = self.config.timeout_secs.to_string();
+        let home = workspace.home.to_string_lossy().to_string();
+        let xdg_config = workspace.home.join(".config").to_string_lossy().to_string();
+        let xdg_data = workspace.home.join(".local/share").to_string_lossy().to_string();
+        let xdg_cache = workspace.home.join(".cache").to_string_lossy().to_string();
         let mut command = Command::new("timeout");
         command
             .args([
@@ -475,8 +489,13 @@ impl ModelGateway {
                 prompt,
             ])
             .env_remove("GROQ_API_KEY")
-            .env("OPENCODE_CONFIG_CONTENT", permission_config)
-            .current_dir(std::env::temp_dir());
+            .env_remove("OPENCODE_CONFIG_CONTENT")
+            .env_remove("OPENCODE_CONFIG")
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", &xdg_config)
+            .env("XDG_DATA_HOME", &xdg_data)
+            .env("XDG_CACHE_HOME", &xdg_cache)
+            .current_dir(&workspace.root);
         if self.config.opencode_api_key.is_empty() {
             command.env_remove("OPENCODE_API_KEY");
         } else {
@@ -711,6 +730,45 @@ fn parse_free_cli_models(output: &str) -> Vec<String> {
         }
     }
     models
+}
+
+struct OpenCodeWorkspace {
+    root: PathBuf,
+    home: PathBuf,
+}
+
+impl OpenCodeWorkspace {
+    fn create(config: &str) -> Result<Self, String> {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "md1-opencode-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir(&root).map_err(|error| error.to_string())?;
+        let home = root.join("home");
+        for directory in [home.join(".config"), home.join(".local/share"), home.join(".cache")] {
+            if let Err(error) = fs::create_dir_all(&directory) {
+                let _ = fs::remove_dir_all(&root);
+                return Err(error.to_string());
+            }
+        }
+        if let Err(error) = fs::write(root.join("opencode.json"), config) {
+            let _ = fs::remove_dir_all(&root);
+            return Err(error.to_string());
+        }
+        Ok(Self { root, home })
+    }
+}
+
+impl Drop for OpenCodeWorkspace {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_dir_all(&self.root) {
+            eprintln!("warning: unable to clean temporary OpenCode workspace: {error}");
+        }
+    }
 }
 
 fn opencode_config_content() -> String {
@@ -1115,6 +1173,21 @@ mod tests {
                 "openrouter/vendor/model:free".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn opencode_workspace_writes_real_project_config_and_cleans_up() {
+        let workspace = OpenCodeWorkspace::create(&opencode_config_content()).unwrap();
+        let config_path = workspace.root.join("opencode.json");
+        let disk = std::fs::read_to_string(config_path).unwrap();
+        let parsed: Value = serde_json::from_str(&disk).unwrap();
+        assert_eq!(parsed["default_agent"], "research");
+        assert_eq!(parsed["websearch"]["provider"], "tinyfish");
+        assert!(workspace.home.join(".config").is_dir());
+        assert!(workspace.home.join(".local/share").is_dir());
+        let root = workspace.root.clone();
+        drop(workspace);
+        assert!(!root.exists());
     }
 
     #[test]
