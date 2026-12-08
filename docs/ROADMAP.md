@@ -201,3 +201,12 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [ ] Demonstrate live two-model agreement on the same two independently published, quote-verified sources.
 - [ ] Extend semantic verification from isolated quotations to bounded source-page context and paragraph locators.
 - [ ] Implement a separately evaluated, free training pipeline for model-weight updates; current continuous learning is state/memory/experiment based, not weight training.
+
+
+## Worker validation hardening — 2026-12-08
+
+- [x] Validate worker JSON field types and reject empty claim/risk/next_action values.
+- [x] Require evidence_needed to be an array of non-empty strings.
+- [x] Add regression cases for empty values, null fields, and non-string evidence items.
+- [x] Independently validate successful worker ledger entries in the automation workflow, including model/provider identity and duplicate agent IDs per batch.
+- [ ] Verify the updated Rust CI and run the automation workflow with a live worker batch; schema checks do not prove factual correctness.
