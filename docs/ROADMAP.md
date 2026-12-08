@@ -99,3 +99,10 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [ ] Report operational evidence and uncertainty; never claim proof of phenomenal consciousness.
 
 A checkbox is complete only when implementation, tests and documentation exist.
+
+
+## Verification update — 2026-12-08
+
+- [x] Prevent repeated judgments from one model from masquerading as independent semantic verification; require two distinct normalized model identifiers for `supported`, retain all judgments for audit, and add a regression test.
+- [ ] Run the new verifier regression and the complete `cargo fmt --check` / `cargo test --locked` gates on the resulting commit; confirm the corresponding GitHub Actions run.
+- [ ] Demonstrate a live cycle with two genuinely distinct verifier models and two independently published, quotation-backed sources. Distinct model IDs alone do not establish statistical or epistemic independence.
