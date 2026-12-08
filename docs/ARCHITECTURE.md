@@ -181,3 +181,8 @@ The OpenCode CLI error classifier now marks HTTP 429, `rate limit`, `free-models
 
 
 The automation no longer starts a research cycle on workflow-file pushes. It runs only on the daily post-reset schedule or explicit `workflow_dispatch`, so repository maintenance commits do not consume free-model quota or create accidental offline cycles.
+
+
+## Verified deployment snapshot — 2026-12-08
+
+My-imagination Rust CI run #168 passed `cargo fmt --check` and `cargo test --locked` with 107 tests. MD-automation run #34 completed successfully and persisted offline-discovery cycle 7 with zero external sources/quotes. The 99-worker queue is implemented and configured for 20 workers per daily run, but no live worker batch has yet been executed because the shared OpenRouter free quota was exhausted. The next scheduled run is 03:17 UTC after the daily reset; manual dispatch remains available.
