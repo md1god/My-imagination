@@ -26,7 +26,7 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | organism | State, goals, bounded cycles, reflection and token accounting |
 | gateway | Free-first OpenCode CLI gateway with OpenRouter :free model selection |
 | brain | Compatibility layer over the gateway; explicit offline mode |
-| semantic_memory | Append-only JSONL knowledge, provenance-aware lexical retrieval (claims, evidence, publisher/source URL), contradiction links and recovery |
+| semantic_memory | Append-only JSONL knowledge, provenance-aware lexical retrieval (claims, evidence, publisher/source URL), contradiction links, recovery, and lexical novelty-vs-prior-memory distance (informational; not a literature novelty check) |
 | evolution | Quality scorecards; no source-code promotion |
 | candidate_sandbox | Untrusted proposal generation outside checkout, disposable candidate snapshot, offline format/test gates, automatic restore on failure; never promotes to main |
 | semantic_verifier | Multi-model entailment/contradiction ledger, publisher independence and conservative status |

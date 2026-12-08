@@ -468,6 +468,32 @@ impl SemanticMemory {
         scored.into_iter().map(|(record, _)| record).collect()
     }
 
+    /// Lexical novelty of a candidate text against prior memory:
+    /// `1 - max Jaccard(candidate, record)` over record claims and their
+    /// attached open questions. Returns 1.0 for an empty candidate or empty
+    /// memory (no overlap measurable) and 0.0 for an exact token-set match
+    /// with any prior record. This is a lexical distance to *this* memory
+    /// only — not a literature novelty check and not semantic novelty.
+    pub fn novelty(&self, candidate: &str) -> f64 {
+        let candidate_tokens = token_set(candidate);
+        if candidate_tokens.is_empty() || self.records.is_empty() {
+            return 1.0;
+        }
+        let closest = self
+            .records
+            .values()
+            .map(|record| {
+                let record_tokens = token_set(&format!(
+                    "{} {}",
+                    record.claim,
+                    record.open_questions.join(" ")
+                ));
+                jaccard(&candidate_tokens, &record_tokens)
+            })
+            .fold(0.0_f64, f64::max);
+        (1.0 - closest).clamp(0.0, 1.0)
+    }
+
     /// Open questions: explicit Question records that are not resolved, plus
     /// open questions attached to unverified/inconclusive/partial records.
     /// Order is by record creation; duplicates collapse by normalization.
@@ -838,6 +864,35 @@ mod tests {
         let hits = memory.relevant("earthobservatory nasa", 5);
         assert_eq!(hits.len(), 1);
         assert!(hits[0].source_url.contains("earthobservatory.nasa.gov"));
+        cleanup(&path);
+    }
+
+    #[test]
+    fn novelty_is_zero_for_prior_claim_and_one_for_disjoint_text() {
+        let path = temp_path("novelty");
+        let mut memory = SemanticMemory::load(&path).unwrap();
+        assert_eq!(memory.novelty("anything at all here"), 1.0);
+        memory
+            .upsert(
+                KnowledgeDraft::new(KnowledgeKind::Fact, "photosynthesis in green plants"),
+                100,
+            )
+            .unwrap();
+        assert_eq!(
+            memory.novelty("photosynthesis in green plants"),
+            0.0,
+            "exact token-set match with a prior record has zero novelty"
+        );
+        assert_eq!(
+            memory.novelty("quantum chromodynamics lattice gauge"),
+            1.0,
+            "disjoint token sets have maximal lexical novelty"
+        );
+        let partial = memory.novelty("photosynthesis and respiration cycles");
+        assert!(
+            partial > 0.0 && partial < 1.0,
+            "partial overlap must land strictly between bounds, got {partial}"
+        );
         cleanup(&path);
     }
 }

@@ -963,6 +963,10 @@ pub fn explore(
 
     let (mut outcome, mut rationale, mut confidence) =
         assess_outcome(&support, &counter, &question, search_backed);
+    rationale.push(format!(
+        "novelty_vs_prior_memory: {:.3} (lexical Jaccard distance to the closest prior record; informational only — not a literature novelty check and never used to filter questions)",
+        memory.novelty(&question)
+    ));
 
     // Source/provenance records, then conservative semantic verification.
     // This runs before persistence so a contradicted/disputed verdict can
@@ -1629,6 +1633,10 @@ mod tests {
             VerificationStatus::Supported
         );
         assert_eq!(hypothesis.source, UNSOURCED_SOURCE);
+        assert!(report
+            .rationale
+            .iter()
+            .any(|line| line.starts_with("novelty_vs_prior_memory:")));
         let _ = std::fs::remove_file(&path);
     }
 }
