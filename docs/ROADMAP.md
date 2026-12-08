@@ -126,3 +126,8 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 - [x] Fix explicit free-model selection so a catalogue-verified model is not rejected merely because it falls outside the four-model automatic fallback shortlist; retain the four-attempt cap for automatic mode and log catalogue errors.
 - [ ] Confirm the next automation cycle can call the pinned OpenRouter free research model and both distinct free verifier models without paid fallback.
+
+
+- [x] Harden evidence parsing against common model JSON field aliases without weakening URL/page/quote provenance checks; add regression coverage and non-content diagnostics.
+- [ ] Validate the next live cycle produces at least one candidate quote, passes exact-page matching, and persists only after the full state validator succeeds.
+- [ ] Implement a resumable 99-worker queue with a per-provider request budget; batch across days rather than exceeding free-tier limits or silently falling back to paid models.
