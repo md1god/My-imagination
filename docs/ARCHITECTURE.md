@@ -216,3 +216,8 @@ The agent ledger is read into two goal-scoped sets: attempted IDs and successful
 ## Latest CI validation
 
 Rust CI #206 passed `cargo fmt --all --check`, locked dependency checking, and `cargo test --locked` after the strict worker response contract and fair resumable queue changes. The suite reported 109 passed and 0 failed. The run was against code commit `cb77a4890f5508c5b2765840b9e10410a2bd5354`; subsequent commits only updated documentation.
+
+
+## Manual worker dispatch semantics
+
+The companion workflow must interpret the optional `run_agents` dispatch input as enabled unless the caller explicitly sets it to `false`. Both the worker execution step and its ledger validator use the same predicate. This avoids a silent no-op when a dispatch payload omits the optional input. A successful research workflow is not equivalent to a successful worker batch: run #39 completed its offline cycle and state persistence, while the worker steps were skipped. OpenRouter returned HTTP 429 (`free-models-per-day`, remaining=0), so that run did not collect external research evidence or demonstrate semantic verification.
