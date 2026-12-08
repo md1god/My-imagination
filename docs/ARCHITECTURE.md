@@ -201,3 +201,8 @@ Semantic judgments now retain their source URL. Aggregation computes the interse
 ## Latest operational verification — 2026-12-08
 
 Rust CI #191 passed both formatting and locked tests (108 passed, 0 failed). The companion workflow run #38 completed its build, offline organism cycle, persistent-state validation, and persistence step successfully (cycles=8, 16 episodes, 19 knowledge records, 6 workspace decisions). OpenRouter returned HTTP 429 with its daily free-model quota exhausted, so the cycle remained explicitly offline and generated no external evidence. The temporary push trigger used for the smoke test has been removed; only the scheduled and manual-dispatch triggers remain. The exact duplicate-offline fallback path still needs a dedicated regression test: run #36 logged a duplicate event but its validator failed on a Python indentation error before that branch could be verified after correction. No live 99-worker batch, dual-model source verification, weight update, or consciousness claim is established by these runs.
+
+
+## Worker response contract
+
+The independent worker runtime accepts a response as operationally successful only if it parses as a JSON object with non-empty string fields `claim`, `risk`, and `next_action`, plus an `evidence_needed` array of non-empty strings. The validator rejects nulls, empty strings, non-array evidence, and non-string evidence entries. This is schema validation, not semantic truth verification. The automation workflow independently validates each successful ledger record, its model/provider identity, and uniqueness of agent IDs within the batch.
