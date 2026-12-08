@@ -342,10 +342,11 @@ fn verifier_model_overrides() -> Vec<String> {
 
 /// Parse one verifier-model response. Unparsable responses become an
 /// explicit `unclear` judgment with zero confidence; nothing is invented.
-fn parse_semantic_judgment(model: &str, answer: &str) -> ModelJudgment {
+fn parse_semantic_judgment(model: &str, answer: &str, source_url: &str) -> ModelJudgment {
     let Some(parsed) = extract_json_object(answer) else {
         return ModelJudgment {
             model: model.to_string(),
+            source_url: Some(source_url.to_string()),
             label: JudgmentLabel::Unclear,
             confidence: 0.0,
             rationale: "verifier response was not a JSON object".to_string(),
@@ -369,6 +370,7 @@ fn parse_semantic_judgment(model: &str, answer: &str) -> ModelJudgment {
         .unwrap_or(0.0);
     ModelJudgment {
         model: model.to_string(),
+        source_url: Some(source_url.to_string()),
         label,
         confidence,
         rationale: parsed["rationale"]
@@ -396,9 +398,10 @@ fn collect_judgments_with_brain(
             record.quote, record.locator
         );
         judgments.push(match brain.research_with_search_limit(&prompt, 0) {
-            Ok(result) => parse_semantic_judgment(&result.model, &result.answer),
+            Ok(result) => parse_semantic_judgment(&result.model, &result.answer, &record.url),
             Err(error) => ModelJudgment {
                 model: brain.model().to_string(),
+                source_url: Some(record.url.clone()),
                 label: JudgmentLabel::Unclear,
                 confidence: 0.0,
                 rationale: format!(
