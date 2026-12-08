@@ -305,3 +305,11 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 - [x] Preserve the union of qualifying shared source URLs and exclude models that agree on only one source.
 - [x] Add a regression test with three qualifying models and one non-qualifying model.
 - [ ] Evaluate provider/model identity stability in a live run; the local aggregation test does not establish provider independence.
+
+
+## Prediction ledger chronology — 2026-12-08
+
+- [x] Enforce strictly increasing cycle numbers on append and load so duplicate/out-of-order records cannot silently invalidate temporal holdout interpretation.
+- [x] Add regression coverage for duplicate and backward cycle ordering.
+- [ ] Verify Rust CI for the ordering invariant before treating the latest prediction-ledger phase as green.
+- [ ] Keep prediction-ledger writes single-writer; the monotonicity guard is not an inter-process lock.
