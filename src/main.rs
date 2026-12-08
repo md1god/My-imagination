@@ -126,13 +126,16 @@ fn main() {
             "report" => organism::report(),
             "bench" => functional_benchmark::run().map(|bench| {
                 println!(
-                    "Functional benchmark: broadcast_reach={} selected={} salience={:.3} compete_ms={} ablation_changed={} recall_hit={:?} prediction_samples={} brier={:?} skill={:?}",
+                    "Functional benchmark: broadcast_reach={} selected={} salience={:.3} compete_ms={} ablation_changed={} recall_hit={:?} neg_recall_hit={:?} empty_goal={}@{:.3} prediction_samples={} brier={:?} skill={:?}",
                     bench.broadcast_reach_councils,
                     bench.selected_kind,
                     bench.selected_salience,
                     bench.compete_elapsed_ms,
                     bench.ablation_changed_selection,
                     bench.memory_recall_hit,
+                    bench.negative_control_recall_hit,
+                    bench.negative_control_empty_goal_kind,
+                    bench.negative_control_empty_goal_salience,
                     bench.prediction_samples,
                     bench.brier,
                     bench.prediction_skill

@@ -35,6 +35,13 @@ pub struct FunctionalBenchmark {
     pub ablation_selected_kind_without_memory: String,
     pub ablation_changed_selection: bool,
     pub memory_recall_hit: Option<bool>,
+    /// Negative control: a disjoint-token probe that exists in no record
+    /// must miss recall. `Some(false)` is the expected, healthy result.
+    pub negative_control_recall_hit: Option<bool>,
+    /// Negative control: selection produced by competing with an empty
+    /// goal. Documents goal-free behavior of the deterministic competition.
+    pub negative_control_empty_goal_kind: String,
+    pub negative_control_empty_goal_salience: f64,
     pub prediction_samples: usize,
     pub brier: Option<f64>,
     pub prediction_skill: Option<f64>,
@@ -70,6 +77,13 @@ pub fn measure(
     let ablated = global_workspace::compete(1, goal, &empty_memory, now_unix);
     let _ = fs::remove_file(&empty_path);
 
+    // Negative controls: (1) a disjoint-token probe must not recall any
+    // record; (2) an empty goal still yields a deterministic selection,
+    // bounding what the competition does without goal input.
+    let negative_probe = format!("zxqv{} nonexistenttokenzz", std::process::id());
+    let negative_control_recall_hit = Some(!memory.relevant(&negative_probe, 3).is_empty());
+    let empty_goal = global_workspace::compete(1, "", memory, now_unix);
+
     // Memory integration probe: can lexical retrieval recover the record
     // that owns the first open question, using that question as the query?
     let memory_recall_hit = memory.open_questions().first().map(|probe| {
@@ -94,6 +108,9 @@ pub fn measure(
         ablation_selected_kind_without_memory: kind_label(ablated.selected.kind),
         ablation_changed_selection: ablated.selected.kind != decision.selected.kind,
         memory_recall_hit,
+        negative_control_recall_hit,
+        negative_control_empty_goal_kind: kind_label(empty_goal.selected.kind),
+        negative_control_empty_goal_salience: empty_goal.selected.salience,
         prediction_samples: predictions.map(|summary| summary.samples).unwrap_or(0),
         brier: predictions.map(|summary| summary.brier),
         prediction_skill: predictions.map(|summary| summary.skill),
@@ -105,6 +122,8 @@ pub fn measure(
             "The ablation removes memory input to the deterministic competition only; it is not a neural or recurrence ablation."
                 .into(),
             "Calibration is scored against accepted-quotation outcomes, not claim truth."
+                .into(),
+            "Negative controls (disjoint-token recall probe, empty-goal competition) bound the indicators; they do not test any theory of consciousness."
                 .into(),
         ],
     }
@@ -174,6 +193,12 @@ mod tests {
         assert_eq!(bench.prediction_samples, 2);
         assert_eq!(bench.brier, Some(0.25));
         assert_eq!(bench.memory_recall_hit, Some(true));
+        assert_eq!(
+            bench.negative_control_recall_hit,
+            Some(false),
+            "disjoint-token probe must not recall any record"
+        );
+        assert!(!bench.negative_control_empty_goal_kind.is_empty());
         assert!(bench
             .limits
             .iter()
@@ -193,6 +218,7 @@ mod tests {
         assert_eq!(bench.prediction_samples, 0);
         assert_eq!(bench.brier, None);
         assert_eq!(bench.memory_recall_hit, None);
+        assert_eq!(bench.negative_control_recall_hit, Some(false));
         let _ = fs::remove_file(&path);
     }
 }

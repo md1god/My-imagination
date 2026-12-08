@@ -138,7 +138,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 
 - [ ] Build a preregistered consciousness-indicator benchmark across multiple theories; measure broadcast reach/latency, recurrent-processing ablations, metacognitive calibration, memory integration, and self-model prediction accuracy. Report indicators only, never proof of subjective experience. (Offline indicator harness implemented as `organism bench` → `organism/functional_benchmark.json`: broadcast reach/selection salience, compete latency, memory-input ablation effect, open-question recall hit, and Brier calibration from the prediction ledger. Cross-theory preregistration, recurrent-processing ablations beyond memory-input removal, and adversarial controls remain unimplemented.)
-- [ ] Include theory-adversarial tests and negative controls; account for the 2025 COGITATE results challenging key predictions of both GNWT and IIT (https://www.nature.com/articles/s41586-025-08888-1).
+- [ ] Include theory-adversarial tests and negative controls; account for the 2025 COGITATE results challenging key predictions of both GNWT and IIT (https://www.nature.com/articles/s41586-025-08888-1). (Negative controls are implemented inside `organism bench`: a disjoint-token probe must miss recall and an empty-goal competition is recorded; cross-theory adversarial preregistration remains unimplemented.)
 
 
 - [x] Add one bounded extraction-only recovery call for malformed primary JSON, using only already-fetched page text and the same strict provenance validator; no new web searches or fetches are permitted in the fallback.
