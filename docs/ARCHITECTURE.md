@@ -162,3 +162,6 @@ If the primary research response is not parseable JSON but at least one page was
 ## Free-provider quota exhaustion and workflow behavior
 
 Run #30 received OpenRouter HTTP 429 `free-models-per-day`, with `X-RateLimit-Limit=50`, `Remaining=0`, and reset at 2026-12-09 00:00 UTC. No model inference completed and no new research evidence was persisted. The automation workflow now captures a non-zero organism exit status and still invokes the state validator. Only a fully valid `offline-discovery` state may be committed; incomplete or malformed state still fails validation. This avoids noisy Actions failures without misrepresenting a provider outage as research success.
+
+
+The scheduled research workflow now runs once daily at 03:17 UTC, three hours after the observed OpenRouter free-tier reset at 00:00 UTC. Manual `workflow_dispatch` remains available. This reduces repeated quota-exhaustion attempts; it cannot reserve the shared account quota against other repositories or applications.
