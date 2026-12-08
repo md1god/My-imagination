@@ -18,6 +18,9 @@ pub enum JudgmentLabel {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelJudgment {
     pub model: String,
+    /// Canonical source judged by this model; required for cross-model, same-source agreement.
+    #[serde(default)]
+    pub source_url: Option<String>,
     pub label: JudgmentLabel,
     pub confidence: f64,
     pub rationale: String,
@@ -32,6 +35,12 @@ pub struct SemanticVerification {
     pub distinct_model_count: usize,
     #[serde(default)]
     pub entailing_model_count: usize,
+    /// Models that independently entail the same two or more verified sources.
+    #[serde(default)]
+    pub independently_confirming_model_count: usize,
+    /// Number of shared, independently published sources affirmed by those models.
+    #[serde(default)]
+    pub common_entailing_source_count: usize,
     pub entailment_count: usize,
     pub contradiction_count: usize,
     pub unclear_count: usize,
@@ -43,8 +52,8 @@ pub struct SemanticVerification {
 
 /// Aggregate judgments without erasing disagreement. Repeated outputs from
 /// one model are retained for audit but never count as independent model votes.
-/// A claim is `supported` only with two verified sources, two publishers and
-/// two distinct non-empty model identifiers. This is a policy, not proof.
+/// A claim is `supported` only when two distinct models entail the same two or
+/// more verified sources from independent publishers. This is a policy, not proof.
 pub fn verify_claim(
     claim: &str,
     sources: &[SourceRecord],
@@ -65,6 +74,72 @@ pub fn verify_claim(
         .filter(|model| !model.is_empty())
         .collect();
     let entailing_model_count = entailing_models.len();
+    let verified_urls: BTreeSet<String> = verified
+        .iter()
+        .filter_map(|source| crate::source::canonical_url(&source.url))
+        .collect();
+    let mut entailing_sources_by_model: std::collections::BTreeMap<String, BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    for judgment in judgments
+        .iter()
+        .filter(|j| j.label == JudgmentLabel::Entails)
+    {
+        let model = judgment.model.trim().to_ascii_lowercase();
+        let Some(url) = judgment
+            .source_url
+            .as_deref()
+            .and_then(crate::source::canonical_url)
+        else {
+            continue;
+        };
+        if !model.is_empty() && verified_urls.contains(&url) {
+            entailing_sources_by_model
+                .entry(model)
+                .or_default()
+                .insert(url);
+        }
+    }
+    let model_source_sets: Vec<(&String, &BTreeSet<String>)> =
+        entailing_sources_by_model.iter().collect();
+    let mut common_entailing_sources = BTreeSet::new();
+    let mut independently_confirming_model_count = 0usize;
+    'model_pairs: for left in 0..model_source_sets.len() {
+        for right in (left + 1)..model_source_sets.len() {
+            let common: BTreeSet<String> = model_source_sets[left]
+                .1
+                .intersection(model_source_sets[right].1)
+                .cloned()
+                .collect();
+            let common_records: Vec<SourceRecord> = verified
+                .iter()
+                .filter(|source| {
+                    crate::source::canonical_url(&source.url)
+                        .is_some_and(|url| common.contains(&url))
+                })
+                .cloned()
+                .collect();
+            if common.len() >= 2 && independent_publishers(&common_records) >= 2 {
+                common_entailing_sources = common;
+                independently_confirming_model_count = 2;
+                break 'model_pairs;
+            }
+        }
+    }
+    let common_entailing_source_count = common_entailing_sources.len();
+    let common_entailing_publishers = if common_entailing_sources.is_empty() {
+        0
+    } else {
+        independent_publishers(
+            &verified
+                .iter()
+                .filter(|source| {
+                    crate::source::canonical_url(&source.url)
+                        .is_some_and(|url| common_entailing_sources.contains(&url))
+                })
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
+    };
     let entailment_count = judgments
         .iter()
         .filter(|j| j.label == JudgmentLabel::Entails)
@@ -81,9 +156,9 @@ pub fn verify_claim(
     if publishers < 2 {
         warnings.push("استقلال ناشرين غير كافٍ للتحقق متعدد المصادر".into());
     }
-    if entailing_model_count < 2 {
+    if independently_confirming_model_count < 2 {
         warnings.push(
-            "يلزم نموذجان مختلفان على الأقل؛ تكرار أحكام النموذج نفسه لا يصنع تحققًا مستقلًا".into(),
+            "يلزم نموذجان مختلفان يؤيدان المصدرين الموثقين نفسيهما على الأقل ومن ناشرين مستقلين؛ تكرار الأحكام أو توزيع التأييد على مصادر مختلفة لا يكفي".into(),
         );
     }
     if contradiction_count > 0 && entailment_count > 0 {
@@ -112,7 +187,7 @@ pub fn verify_claim(
         (confidence_sum / entailment_count as f64)
             * (publishers.min(2) as f64 / 2.0)
             * (verified.len().min(2) as f64 / 2.0)
-            * (entailing_model_count.min(2) as f64 / 2.0)
+            * (independently_confirming_model_count.min(2) as f64 / 2.0)
     };
     let status = if contradiction_count > 0 && entailment_count > 0 {
         "disputed"
@@ -121,7 +196,9 @@ pub fn verify_claim(
     } else if entailment_count >= 2
         && verified.len() >= 2
         && publishers >= 2
-        && entailing_model_count >= 2
+        && independently_confirming_model_count >= 2
+        && common_entailing_source_count >= 2
+        && common_entailing_publishers >= 2
     {
         "supported"
     } else {
@@ -133,6 +210,8 @@ pub fn verify_claim(
         independent_publisher_count: publishers,
         distinct_model_count,
         entailing_model_count,
+        independently_confirming_model_count,
+        common_entailing_source_count,
         entailment_count,
         contradiction_count,
         unclear_count,
@@ -147,6 +226,9 @@ pub fn verify_claim(
 mod tests {
     use super::*;
 
+    const SOURCE_A: &str = "https://a.example/x";
+    const SOURCE_B: &str = "https://b.example/y";
+
     fn source(url: &str) -> SourceRecord {
         SourceRecord {
             url: url.into(),
@@ -160,9 +242,10 @@ mod tests {
             quote_offset_chars: None,
         }
     }
-    fn judgment(model: &str, label: JudgmentLabel) -> ModelJudgment {
+    fn judgment(model: &str, label: JudgmentLabel, source_url: &str) -> ModelJudgment {
         ModelJudgment {
             model: model.into(),
+            source_url: Some(source_url.into()),
             label,
             confidence: 0.9,
             rationale: "test".into(),
@@ -170,29 +253,33 @@ mod tests {
     }
 
     #[test]
-    fn requires_independent_sources_publishers_and_models() {
+    fn requires_independent_models_to_entail_the_same_independent_sources() {
         let result = verify_claim(
             "claim",
-            &[source("https://a.example/x"), source("https://b.example/y")],
+            &[source(SOURCE_A), source(SOURCE_B)],
             vec![
-                judgment("model-a", JudgmentLabel::Entails),
-                judgment("model-b", JudgmentLabel::Entails),
+                judgment("model-a", JudgmentLabel::Entails, SOURCE_A),
+                judgment("model-a", JudgmentLabel::Entails, SOURCE_B),
+                judgment("model-b", JudgmentLabel::Entails, SOURCE_A),
+                judgment("model-b", JudgmentLabel::Entails, SOURCE_B),
             ],
         );
         assert_eq!(result.status, "supported");
         assert_eq!(result.independent_publisher_count, 2);
         assert_eq!(result.distinct_model_count, 2);
         assert_eq!(result.entailing_model_count, 2);
+        assert_eq!(result.independently_confirming_model_count, 2);
+        assert_eq!(result.common_entailing_source_count, 2);
     }
 
     #[test]
     fn repeated_judgments_from_one_model_are_not_independent_votes() {
         let result = verify_claim(
             "claim",
-            &[source("https://a.example/x"), source("https://b.example/y")],
+            &[source(SOURCE_A), source(SOURCE_B)],
             vec![
-                judgment("same-model", JudgmentLabel::Entails),
-                judgment(" SAME-MODEL ", JudgmentLabel::Entails),
+                judgment("same-model", JudgmentLabel::Entails, SOURCE_A),
+                judgment(" SAME-MODEL ", JudgmentLabel::Entails, SOURCE_B),
             ],
         );
         assert_eq!(result.entailment_count, 2);
@@ -209,11 +296,12 @@ mod tests {
     fn a_second_model_that_only_says_unclear_does_not_create_support() {
         let result = verify_claim(
             "claim",
-            &[source("https://a.example/x"), source("https://b.example/y")],
+            &[source(SOURCE_A), source(SOURCE_B)],
             vec![
-                judgment("model-a", JudgmentLabel::Entails),
-                judgment("model-a", JudgmentLabel::Entails),
-                judgment("model-b", JudgmentLabel::Unclear),
+                judgment("model-a", JudgmentLabel::Entails, SOURCE_A),
+                judgment("model-a", JudgmentLabel::Entails, SOURCE_B),
+                judgment("model-b", JudgmentLabel::Unclear, SOURCE_A),
+                judgment("model-b", JudgmentLabel::Unclear, SOURCE_B),
             ],
         );
         assert_eq!(result.distinct_model_count, 2);
@@ -222,17 +310,37 @@ mod tests {
     }
 
     #[test]
+    fn split_support_across_different_sources_is_not_independent_confirmation() {
+        let result = verify_claim(
+            "claim",
+            &[source(SOURCE_A), source(SOURCE_B)],
+            vec![
+                judgment("model-a", JudgmentLabel::Entails, SOURCE_A),
+                judgment("model-a", JudgmentLabel::Unclear, SOURCE_B),
+                judgment("model-b", JudgmentLabel::Unclear, SOURCE_A),
+                judgment("model-b", JudgmentLabel::Entails, SOURCE_B),
+            ],
+        );
+        assert_eq!(result.entailing_model_count, 2);
+        assert_eq!(result.independently_confirming_model_count, 0);
+        assert_eq!(result.common_entailing_source_count, 0);
+        assert_eq!(result.status, "insufficient-evidence");
+    }
+
+    #[test]
     fn disagreement_is_not_collapsed_into_consensus() {
         let result = verify_claim(
             "claim",
-            &[source("https://a.example/x"), source("https://b.example/y")],
+            &[source(SOURCE_A), source(SOURCE_B)],
             vec![
-                judgment("m1", JudgmentLabel::Entails),
-                judgment("m2", JudgmentLabel::Contradicts),
+                judgment("m1", JudgmentLabel::Entails, SOURCE_A),
+                judgment("m1", JudgmentLabel::Entails, SOURCE_B),
+                judgment("m2", JudgmentLabel::Contradicts, SOURCE_A),
+                judgment("m2", JudgmentLabel::Contradicts, SOURCE_B),
             ],
         );
         assert_eq!(result.status, "disputed");
-        assert_eq!(result.contradiction_count, 1);
+        assert_eq!(result.contradiction_count, 2);
         assert!(!result.warnings.is_empty());
     }
 }

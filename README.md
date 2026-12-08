@@ -259,3 +259,13 @@ cargo run --release -- evolve candidate-generate "تحسين اختبار محد
 - دورة الأتمتة #34 اكتملت بنجاح وحفظت دورة `offline-discovery` رقم 7؛ لا مصادر أو اقتباسات جديدة في هذه الدورة.
 - طابور الـ99 عاملًا أصبح قابلًا للاستئناف ومحددًا بـ20 عاملًا يوميًا، لكن لم تُنفذ دفعة LLM حية بعد بسبب حصة OpenRouter المستنفدة.
 - التشغيل المجدول التالي: 03:17 UTC بعد إعادة ضبط الحصة؛ يمكن أيضًا التشغيل يدويًا عبر `workflow_dispatch`.
+
+
+## Automation integration update — 2026-12-08
+
+The companion workflow in `md1god/MD-automation` now records the research-cycle CLI output and recognizes the Rust episode ledger's explicit duplicate-offline-discovery message. It accepts a deduplicated offline cycle only when the cycle command exits successfully, the state counter advances exactly once, and a prior offline-discovery episode exists. This does not relax source, quote, publisher, semantic-verification, secret-scanning, or experiment validation. The workflow change is committed on the automation repository's `main`; its post-change Actions run is pending verification. OpenRouter's free-tier 429 remains a provider quota condition, not a code/test failure.
+
+
+## Semantic verification hardening — 2026-12-08
+
+Each model judgment now records the exact verified source URL it assessed. A `supported` semantic-verifier status requires two distinct model IDs to entail the same two or more provenance-verified sources, with those shared sources coming from at least two independent publishers. A pair of models that each supports a different source no longer creates false cross-model agreement. This is a conservative agreement gate, not proof of truth; verifiers still receive bounded quotation evidence rather than complete source-page context, so full-context claim verification remains outstanding until implemented and tested.

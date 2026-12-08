@@ -342,10 +342,11 @@ fn verifier_model_overrides() -> Vec<String> {
 
 /// Parse one verifier-model response. Unparsable responses become an
 /// explicit `unclear` judgment with zero confidence; nothing is invented.
-fn parse_semantic_judgment(model: &str, answer: &str) -> ModelJudgment {
+fn parse_semantic_judgment(model: &str, answer: &str, source_url: &str) -> ModelJudgment {
     let Some(parsed) = extract_json_object(answer) else {
         return ModelJudgment {
             model: model.to_string(),
+            source_url: Some(source_url.to_string()),
             label: JudgmentLabel::Unclear,
             confidence: 0.0,
             rationale: "verifier response was not a JSON object".to_string(),
@@ -369,6 +370,7 @@ fn parse_semantic_judgment(model: &str, answer: &str) -> ModelJudgment {
         .unwrap_or(0.0);
     ModelJudgment {
         model: model.to_string(),
+        source_url: Some(source_url.to_string()),
         label,
         confidence,
         rationale: parsed["rationale"]
@@ -396,9 +398,10 @@ fn collect_judgments_with_brain(
             record.quote, record.locator
         );
         judgments.push(match brain.research_with_search_limit(&prompt, 0) {
-            Ok(result) => parse_semantic_judgment(&result.model, &result.answer),
+            Ok(result) => parse_semantic_judgment(&result.model, &result.answer, &record.url),
             Err(error) => ModelJudgment {
                 model: brain.model().to_string(),
+                source_url: Some(record.url.clone()),
                 label: JudgmentLabel::Unclear,
                 confidence: 0.0,
                 rationale: format!(
@@ -1474,19 +1477,28 @@ mod tests {
         let entails = parse_semantic_judgment(
             "m1",
             "{\"label\":\"entails\",\"confidence\":0.8,\"rationale\":\"quote states it\"}",
+            "https://a.example/source",
         );
         assert_eq!(entails.label, JudgmentLabel::Entails);
         assert_eq!(entails.confidence, 0.8);
+        assert_eq!(
+            entails.source_url.as_deref(),
+            Some("https://a.example/source")
+        );
         let contradicts = parse_semantic_judgment(
             "m1",
             "{\"label\":\"contradicts\",\"confidence\":0.7,\"rationale\":\"opposite\"}",
+            "https://b.example/source",
         );
         assert_eq!(contradicts.label, JudgmentLabel::Contradicts);
-        let invalid = parse_semantic_judgment("m1", "not json at all");
+        let invalid = parse_semantic_judgment("m1", "not json at all", "https://a.example/source");
         assert_eq!(invalid.label, JudgmentLabel::Unclear);
         assert_eq!(invalid.confidence, 0.0);
-        let bad_confidence =
-            parse_semantic_judgment("m1", "{\"label\":\"entails\",\"confidence\":\"high\"}");
+        let bad_confidence = parse_semantic_judgment(
+            "m1",
+            "{\"label\":\"entails\",\"confidence\":\"high\"}",
+            "https://a.example/source",
+        );
         assert_eq!(bad_confidence.confidence, 0.0);
     }
 
@@ -1497,6 +1509,8 @@ mod tests {
             independent_publisher_count: 2,
             distinct_model_count: 2,
             entailing_model_count: 2,
+            independently_confirming_model_count: 2,
+            common_entailing_source_count: 2,
             entailment_count: 0,
             contradiction_count: 0,
             unclear_count: 0,

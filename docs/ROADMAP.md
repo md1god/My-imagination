@@ -170,3 +170,22 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Pass Rust CI #168: formatting check and 107 locked tests.
 - [x] Confirm MD-automation run #34 can validate and persist a truthful offline-discovery cycle when the provider is rate-limited.
 - [ ] Execute the first live 20-worker LLM batch after quota reset; verify `agent_runs.jsonl` checkpointing and cumulative progress to 99.
+
+
+## Verification update — 2026-12-08
+
+- [x] Diagnose the automation run #35 false-negative: the provider returned OpenRouter HTTP 429, the organism completed an offline-discovery cycle, and the append-only episode ledger intentionally suppressed identical content; the workflow validator incorrectly required a new episode row for the current cycle.
+- [x] Update `md1god/MD-automation/.github/workflows/my-imagination-cycle.yml` to capture the cycle log and accept only the explicit, successful duplicate-offline path while still requiring a single cycle-counter increment and an existing offline-discovery record.
+- [ ] Verify the automation workflow's post-change Actions run and its offline-state validation.
+- [ ] Re-run the scheduled 20-worker batch after the provider's published quota reset; report only workers with schema-valid `status=ok` records as successful.
+- [ ] Demonstrate two distinct free verifier models affirming at least two independently published, quote-verified sources in a live research cycle.
+
+
+## Semantic verifier source binding — 2026-12-08
+
+- [x] Attach each semantic judgment to the exact provenance-verified source URL it assessed.
+- [x] Require two distinct verifier model IDs to entail the same two or more verified sources from at least two independent publishers before emitting the internal `supported` semantic-verification status.
+- [x] Add regression coverage for split-source agreement, repeated judgments from one model, unclear second-model judgments, and explicit disagreement.
+- [ ] Run the updated Rust formatting and locked test gates on the resulting main commit and verify GitHub Actions.
+- [ ] Extend verifier inputs from isolated quotations to bounded surrounding page context and paragraph locators; validate context completeness before semantic judgments.
+- [ ] Demonstrate a live cycle with two genuinely distinct free verifier models affirming the same independently published sources.
