@@ -51,6 +51,8 @@ Commands:
                          Register a randomized, read-only model comparison
   experiment analyze <id>
                          Analyze recorded experiment cycles using Fisher's exact test
+  experiment analyze-family <id1,id2,...>
+                         Analyze a family with Bonferroni-corrected alpha
   help                   Show this help
 
 Examples:
@@ -197,6 +199,21 @@ fn main() {
             Some("analyze") => match args.get(3) {
                 Some(id) => experiment::analyze(id).map(|result| experiment::print_result(&result)),
                 None => Err("ط§ظ„ط§ط³طھط®ط¯ط§ظ…: experiment analyze <id>".into()),
+            },
+            Some("analyze-family") => match args.get(3) {
+                Some(list) => {
+                    let ids: Vec<&str> = list
+                        .split(',')
+                        .map(|part| part.trim())
+                        .filter(|part| !part.is_empty())
+                        .collect();
+                    experiment::analyze_family(&ids).map(|results| {
+                        for result in &results {
+                            experiment::print_result(result);
+                        }
+                    })
+                }
+                None => Err("usage: experiment analyze-family <id1,id2,...>".into()),
             },
             _ => Err("ط£ظ…ط± experiment ط؛ظٹط± ظ…ط¹ط±ظˆظپ. ط§ظ„ط§ط³طھط®ط¯ط§ظ…: experiment preregister|analyze ...".into()),
         },

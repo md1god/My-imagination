@@ -125,6 +125,8 @@ cargo run --release -- experiment analyze exp_search_01
 
 القياسات الثنائية المتاحة هي search_results وfetched_pages وaccepted_quotes. يسجل كل اختبار في organism/experiments/<id>-cycles.jsonl (حد أقصى 2000 دورة)، وتسجل النتائج في <id>-results.jsonl. يستخدم التحليل اختبار Fisher exact ثنائي الطرف عند alpha=0.05. العينة الصغيرة أو الفارق غير الدال إحصائيًا يبقى غير حاسم؛ والاختبار لا يثبت أن الفرق سيعمم خارج ظروف التشغيل. لا توجد ترقية تلقائية للنموذج أو للشيفرة.
 
+لتصحيح المقارنات المتعددة عند تحليل عدة تجارب معًا، استخدم `experiment analyze-family exp1,exp2,...`؛ يطبق تصحيح Bonferroni (`alpha / عدد المقارنات`) على كل حكم ويسجل `corrected_alpha` و`comparisons_in_family` في النتيجة. هذا يصحح عائلة الاختبارات المعلنة فقط، ولا يعالج انجراف الحصص أو تغير مزيج المصادر مع الوقت.
+
 ## التشغيل الآلي دون خادم مدفوع
 
 التشغيل المجدول يجري على GitHub-hosted runner داخل مستودع `MD-automation` الذي يملك إعداد OpenCode. يقوم ذلك الـ runner بسحب هذا المستودع وبنائه وتشغيله، ثم يحفظ ملفات الذاكرة في `MD-automation/md1_imagination_state/organism/` باستخدام صلاحية مستودع الأتمتة نفسه. لا يحتاج `My-imagination` إلى سر جديد أو PAT للكتابة عبر المستودعات.

@@ -71,7 +71,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [ ] Execute a real experiment to collect the required minimum samples and report its result.
 - [ ] Independent datasets and held-out evaluation.
 - [ ] Novelty checks against literature and prior memory.
-- [ ] Statistical tests with multiple-comparison correction.
+- [x] Statistical tests with multiple-comparison correction (`experiment analyze-family` applies Bonferroni alpha across the declared family and records the corrected alpha per result).
 - [ ] Evidence-linked research reports and correction dataset with provenance.
 - [ ] Skill proposals and version registry; external feedback required.
 

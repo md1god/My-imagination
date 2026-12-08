@@ -83,7 +83,7 @@ A spec is created with the experiment preregister command and cannot overwrite a
 
 Each group must use a clearly labelled free model (:free or -free), and the gateway then validates the live catalogue, zero input/output pricing, context, text modalities and tool support. The per-experiment append-only ledger is independent of the self-model's 32-cycle rolling window and is capped at 2,000 observations.
 
-The analyzer measures binary cycle success for one preregistered metric and uses a two-sided Fisher exact test at alpha 0.05 after at least five samples per group. It reports inconclusive before that floor or when significance/direction conditions are unmet. This is a bounded operational comparison, not a complete scientific causal model: it does not yet correct for multiple comparisons, time trends, provider quota shifts, source mix, or independent data sets. It never edits or promotes a model.
+The analyzer measures binary cycle success for one preregistered metric and uses a two-sided Fisher exact test at alpha 0.05 after at least five samples per group. It reports inconclusive before that floor or when significance/direction conditions are unmet. This is a bounded operational comparison, not a complete scientific causal model: `experiment analyze-family <id1,id2,...>` additionally applies a Bonferroni correction (`alpha / family_size`) across the declared experiments, recording `corrected_alpha` and `comparisons_in_family` on each result; it does not yet correct for time trends, provider quota shifts, source mix, or independent data sets. It never edits or promotes a model.
 
 ## Safety and self-modification
 

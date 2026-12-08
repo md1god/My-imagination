@@ -108,8 +108,46 @@ pub struct ExperimentResult {
     pub effect_candidate_minus_baseline: Option<f64>,
     pub p_value_two_sided: Option<f64>,
     pub alpha: f64,
+    /// Family-wise (Bonferroni) alpha actually applied when this result was
+    /// produced by `analyze_family`; `None` for legacy single analyses.
+    #[serde(default)]
+    pub corrected_alpha: Option<f64>,
+    /// Number of comparisons in the family used for the correction.
+    #[serde(default)]
+    pub comparisons_in_family: usize,
     pub verdict: ExperimentVerdict,
     pub note: String,
+}
+
+/// Bonferroni-corrected alpha for a family of `comparisons` tests.
+/// A non-finite or out-of-range alpha falls back to `DEFAULT_ALPHA`.
+pub fn bonferroni_alpha(alpha: f64, comparisons: usize) -> f64 {
+    let base = if alpha.is_finite() && alpha > 0.0 && alpha <= 1.0 {
+        alpha
+    } else {
+        DEFAULT_ALPHA
+    };
+    if comparisons == 0 {
+        base
+    } else {
+        (base / comparisons as f64).clamp(0.0, 1.0)
+    }
+}
+
+fn decide_verdict(
+    p_value: Option<f64>,
+    effect: Option<f64>,
+    direction: ExpectedDirection,
+    alpha: f64,
+) -> ExperimentVerdict {
+    match (p_value, effect) {
+        (Some(p), Some(delta)) if p <= alpha => match direction {
+            ExpectedDirection::Higher if delta > 0.0 => ExperimentVerdict::Supported,
+            ExpectedDirection::Lower if delta < 0.0 => ExperimentVerdict::Supported,
+            _ => ExperimentVerdict::Refuted,
+        },
+        _ => ExperimentVerdict::Inconclusive,
+    }
 }
 
 pub fn preregister(
@@ -287,6 +325,35 @@ fn read_cycle_log(id: &str) -> Result<Vec<CycleMetrics>, String> {
 }
 
 pub fn analyze(id: &str) -> Result<ExperimentResult, String> {
+    analyze_with_correction(id, None, 1)
+}
+
+/// Analyze a family of preregistered experiments with a Bonferroni
+/// correction: every verdict uses `alpha / family_size`, so a nominal
+/// p-value that only passes the uncorrected alpha does not survive the
+/// family-wise gate. Each result is appended to its own ledger.
+pub fn analyze_family(ids: &[&str]) -> Result<Vec<ExperimentResult>, String> {
+    let unique: Vec<&str> = {
+        let mut seen = std::collections::HashSet::new();
+        ids.iter().copied().filter(|id| seen.insert(*id)).collect()
+    };
+    if unique.len() < 2 {
+        return Err(
+            "experiment analyze-family requires at least two distinct experiment ids".into(),
+        );
+    }
+    let comparisons = unique.len();
+    unique
+        .iter()
+        .map(|id| analyze_with_correction(id, Some(comparisons), comparisons))
+        .collect()
+}
+
+fn analyze_with_correction(
+    id: &str,
+    family_size: Option<usize>,
+    comparisons_in_family: usize,
+) -> Result<ExperimentResult, String> {
     validate_id(id)?;
     let spec = read_spec(id)?;
     let cycles = read_cycle_log(id)?;
@@ -310,15 +377,10 @@ pub fn analyze(id: &str) -> Result<ExperimentResult, String> {
         None
     };
 
-    let verdict = match (p_value, effect) {
-        (Some(p), Some(delta)) if p <= spec.alpha => match spec.expected_direction {
-            ExpectedDirection::Higher if delta > 0.0 => ExperimentVerdict::Supported,
-            ExpectedDirection::Lower if delta < 0.0 => ExperimentVerdict::Supported,
-            _ => ExperimentVerdict::Refuted,
-        },
-        _ => ExperimentVerdict::Inconclusive,
-    };
-    let note = if !enough_samples {
+    let corrected_alpha = family_size.map(|size| bonferroni_alpha(spec.alpha, size));
+    let effective_alpha = corrected_alpha.unwrap_or(spec.alpha);
+    let verdict = decide_verdict(p_value, effect, spec.expected_direction, effective_alpha);
+    let mut note = if !enough_samples {
         format!(
             "عينة غير كافية: baseline={} candidate={}؛ الحد الأدنى لكل مجموعة={}. لا يوجد استنتاج.",
             baseline.samples, candidate.samples, spec.min_samples_per_group
@@ -328,6 +390,11 @@ pub fn analyze(id: &str) -> Result<ExperimentResult, String> {
     } else {
         "مقارنة دورات تشغيل موزعة عشوائيًا. لا تثبت وحدها السببية خارج ظروف هذه التجربة.".into()
     };
+    if let Some(corrected) = corrected_alpha {
+        note.push_str(&format!(
+            " Bonferroni family correction: comparisons={comparisons_in_family} corrected_alpha={corrected:.4}."
+        ));
+    }
 
     let result = ExperimentResult {
         experiment_id: id.to_string(),
@@ -337,6 +404,8 @@ pub fn analyze(id: &str) -> Result<ExperimentResult, String> {
         effect_candidate_minus_baseline: effect,
         p_value_two_sided: p_value,
         alpha: spec.alpha,
+        corrected_alpha,
+        comparisons_in_family,
         verdict,
         note,
     };
@@ -492,6 +561,12 @@ pub fn print_result(result: &ExperimentResult) {
         result.p_value_two_sided,
         result.alpha
     );
+    if let Some(corrected_alpha) = result.corrected_alpha {
+        println!(
+            "family_correction comparisons={} corrected_alpha={:.4}",
+            result.comparisons_in_family, corrected_alpha
+        );
+    }
     println!("{}", result.note);
 }
 
@@ -506,6 +581,29 @@ mod tests {
         assert!(validate_free_model_id("openrouter/vendor/model:free").is_ok());
         assert!(validate_free_model_id("openrouter/vendor/model").is_err());
         assert!(validate_free_model_id("opencode/model-free").is_ok());
+    }
+
+    #[test]
+    fn bonferroni_correction_scales_alpha_and_guards_input() {
+        assert_eq!(bonferroni_alpha(0.05, 1), 0.05);
+        assert!((bonferroni_alpha(0.05, 4) - 0.0125).abs() < 1e-12);
+        assert_eq!(bonferroni_alpha(0.05, 0), 0.05);
+        assert!((bonferroni_alpha(f64::NAN, 2) - 0.025).abs() < 1e-12);
+        // A nominally significant p=0.03 survives alpha=0.05 but not the
+        // four-comparison Bonferroni gate.
+        assert_eq!(
+            decide_verdict(Some(0.03), Some(0.4), ExpectedDirection::Higher, 0.05),
+            ExperimentVerdict::Supported
+        );
+        assert_eq!(
+            decide_verdict(
+                Some(0.03),
+                Some(0.4),
+                ExpectedDirection::Higher,
+                bonferroni_alpha(0.05, 4)
+            ),
+            ExperimentVerdict::Inconclusive
+        );
     }
 
     #[test]
