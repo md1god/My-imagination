@@ -3,7 +3,7 @@
 //! `Hypothesis`/`Verdict` demo types (used by `engine::run_demo`) plus the
 //! operational discovery engine that writes into the semantic memory.
 
-use crate::brain::Brain;
+use crate::brain::{Brain, ResearchResult};
 use crate::gateway::{WebFetchResult, WebSearchResult};
 use crate::semantic_memory::{
     jaccard, normalize_text, token_set, KnowledgeDraft, KnowledgeKind, SemanticMemory,
@@ -788,6 +788,7 @@ pub fn explore(
     let mut fetched_page_count = 0usize;
     let mut tool_errors = Vec::new();
     let mut evidence_filter_stats = EvidenceFilterStats::default();
+    let mut provider_failed = false;
     let (support, counter, alternatives, parsed_questions, used_cloud, search_backed) = match brain
     {
         Some(brain) if searches_cap > 0 => {
@@ -803,7 +804,36 @@ pub fn explore(
                      قواعد صارمة: لا تختلق روابط أو مصادر؛ استخدم web_fetch لجلب صفحات المصادر التي عثرت عليها عبر البحث؛ لا تذكر أي دليل إلا إذا كان اقتباسًا حرفيًا متصلًا لا يقل عن 24 حرفًا من نص صفحة جرى جلبها؛ اكتب في note الاقتباس الحرفي فقط دون تلخيص أو ترجمة؛ رابط الصفحة يجب أن يطابق نتيجة البحث والجلب؛ اترك الأدلة فارغة إذا لم ينجح الجلب أو لم تجد اقتباسًا مطابقًا؛ افصل تفسيرك عن الاقتباس في answer_summary؛ ابحث عن أدلة مضادة وتفسيرات بديلة؛ لا تدّع الوعي أو المشاعر؛ أخرج ما لا تعرفه صراحة.\n\
                      لا تستخدم أكثر من {searches_cap} عملية بحث ولا أكثر من {searches_cap} عملية جلب صفحات في هذه الدورة."
                 );
-            let result = brain.research_with_search_limit(&prompt, searches_cap)?;
+            let result = match brain.research_with_search_limit(&prompt, searches_cap) {
+                Ok(result) => result,
+                Err(error) => {
+                    provider_failed = true;
+                    let category = if error.contains("429")
+                        || error.to_ascii_lowercase().contains("rate-limit")
+                        || error.contains("free-models-per-day")
+                    {
+                        "rate-limited"
+                    } else {
+                        "provider-error"
+                    };
+                    eprintln!("research-provider-unavailable category={category}");
+                    ResearchResult {
+                        answer: String::new(),
+                        queries: Vec::new(),
+                        web_search_results: Vec::new(),
+                        web_fetch_results: Vec::new(),
+                        search_attempts: 0,
+                        completed_search_calls: 0,
+                        fetch_attempts: 0,
+                        completed_fetch_calls: 0,
+                        tool_errors: vec![format!("provider:{category}")],
+                        input_tokens: None,
+                        output_tokens: None,
+                        provider: "offline".into(),
+                        model: "none".into(),
+                    }
+                }
+            };
             used_input_tokens = result.input_tokens;
             used_output_tokens = result.output_tokens;
             search_queries = result.queries.clone();
@@ -887,11 +917,16 @@ pub fn explore(
                     )
                 }
                 None => {
-                    eprintln!(
-                        "evidence-output: json_parsed=false answer_chars={}",
-                        result.answer.chars().count()
-                    );
-                    (Vec::new(), Vec::new(), Vec::new(), Vec::new(), true, false)
+                    if provider_failed {
+                        eprintln!("evidence-output: skipped_after_provider_error=true");
+                        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, false)
+                    } else {
+                        eprintln!(
+                            "evidence-output: json_parsed=false answer_chars={}",
+                            result.answer.chars().count()
+                        );
+                        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), true, false)
+                    }
                 }
             }
         }
