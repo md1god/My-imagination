@@ -256,12 +256,34 @@ pub fn assess_outcome(
 
 /// Extracts the first JSON object embedded in model text output.
 pub fn extract_json_object(text: &str) -> Option<Value> {
-    let start = text.find('{')?;
-    let end = text.rfind('}')?;
-    if end <= start {
-        return None;
+    let mut fallback = None;
+    for (start, _) in text.match_indices('{') {
+        let mut deserializer = serde_json::Deserializer::from_str(&text[start..]);
+        let Ok(value) = Value::deserialize(&mut deserializer) else {
+            continue;
+        };
+        if !value.is_object() {
+            continue;
+        }
+        let has_discovery_schema = [
+            "answer_summary",
+            "supporting_evidence",
+            "counter_evidence",
+            "supporting_sources",
+            "supporting_quotes",
+            "contradicting_evidence",
+            "counter_sources",
+        ]
+        .iter()
+        .any(|key| value.get(key).is_some());
+        if has_discovery_schema {
+            return Some(value);
+        }
+        if fallback.is_none() {
+            fallback = Some(value);
+        }
     }
-    serde_json::from_str(&text[start..=end]).ok()
+    fallback
 }
 
 const MAX_SEMANTIC_JUDGMENTS: usize = 2;
@@ -548,8 +570,12 @@ fn parse_evidence_field(parsed: &Value, supports: bool) -> Vec<Evidence> {
             "counter_sources",
         ]
     };
-    keys.iter()
-        .find_map(|key| parsed[*key].as_array())
+    let selected = keys
+        .iter()
+        .filter_map(|key| parsed[*key].as_array())
+        .find(|items| !items.is_empty())
+        .or_else(|| keys.iter().find_map(|key| parsed[*key].as_array()));
+    selected
         .map(|items| parse_evidence_list(&Value::Array(items.clone()), supports))
         .unwrap_or_default()
 }
@@ -1203,6 +1229,21 @@ mod tests {
     }
 
     #[test]
+    fn nonempty_evidence_alias_wins_over_empty_primary_array() {
+        let parsed = serde_json::json!({
+            "supporting_evidence": [],
+            "supporting_sources": [{
+                "title": "Example source",
+                "source_url": "https://example.org/paper",
+                "quote": "A verbatim quotation that is long enough to pass provenance validation."
+            }]
+        });
+        let evidence = parse_evidence_field(&parsed, true);
+        assert_eq!(evidence.len(), 1);
+        assert_eq!(evidence[0].locator, "https://example.org/paper");
+    }
+
+    #[test]
     fn evidence_must_match_a_real_search_result_url() {
         let url = "https://real.example.org/story";
         let quote = "توضح الصفحة أن التجربة أُجريت في عام 2024 وفق بروتوكول منشور.";
@@ -1290,10 +1331,11 @@ mod tests {
     }
 
     #[test]
-    fn extract_json_object_finds_embedded_object() {
-        let text = "نتيجة:\n{\"answer_summary\":\"x\"}\nنهاية";
-        let parsed = extract_json_object(text).expect("json object expected");
-        assert_eq!(parsed["answer_summary"], "x");
+    fn extract_json_object_finds_schema_after_malformed_preamble() {
+        let text = "ملاحظة {not-json} ثم النتيجة:\n```json\n{\"answer_summary\":\"brace } inside string\",\"supporting_evidence\":[]}\n```";
+        let parsed = extract_json_object(text).expect("schema JSON object expected");
+        assert_eq!(parsed["answer_summary"], "brace } inside string");
+        assert!(parsed["supporting_evidence"].is_array());
         assert!(extract_json_object("لا يوجد JSON هنا").is_none());
     }
 
