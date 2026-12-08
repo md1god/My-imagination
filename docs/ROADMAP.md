@@ -218,4 +218,5 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Schedule never-attempted workers before retries, preventing early-batch starvation during provider outages.
 - [x] Retry unsuccessful workers after all registered agents have received a first attempt.
 - [x] Add regression tests for fair progression and goal-scoped ledger recovery.
-- [ ] Verify the final formatting and locked test run, then validate a live batch of workers after free quota reset.
+- [x] Verify the final formatting and locked test run: Rust CI #206 passed both jobs; 109 tests passed with 0 failures.
+- [ ] Validate a live batch of workers after free quota reset.
