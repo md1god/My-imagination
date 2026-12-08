@@ -80,6 +80,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Untrusted model proposal/diff generation outside the active checkout; never applies or executes the proposal.
 - [x] Local dummy-proposal test verifies fenced unified-diff extraction, artifact writing and `applied=false` without provider credentials.
 - [x] Candidate sandbox evaluator with snapshot, locked offline gates and automatic rollback on failure; no promotion.
+- [x] Candidate sandbox hardening: rejects candidates/outputs inside the active checkout including relative paths, skips symlinks when snapshotting, uses collision-resistant stamp names, and writes an explicit `requires_human_approval=true` review manifest.
 - [x] Immutable rollback snapshot and manifest in the manual candidate review workflow.
 - [x] Docker/network-isolated baseline/candidate validation workflow; no repository secrets or write token enter the test container.
 - [x] Format/build/locked-test evaluation and baseline-vs-candidate scorecards.

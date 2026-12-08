@@ -38,11 +38,23 @@ fn active_checkout() -> Result<std::path::PathBuf, String> {
     std::env::current_dir().map_err(|e| e.to_string())
 }
 
+fn absolutize(path: &Path) -> std::path::PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| std::path::PathBuf::from("."))
+            .join(path)
+    }
+}
+
 fn is_inside(path: &Path, parent: &Path) -> bool {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let parent = parent
+    let path = absolutize(path)
         .canonicalize()
-        .unwrap_or_else(|_| parent.to_path_buf());
+        .unwrap_or_else(|_| absolutize(path));
+    let parent = absolutize(parent)
+        .canonicalize()
+        .unwrap_or_else(|_| absolutize(parent));
     path == parent || path.starts_with(parent)
 }
 
@@ -119,6 +131,15 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     for entry in fs::read_dir(from).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let source = entry.path();
+        // Never follow symlinks while snapshotting: a linked directory
+        // could escape the disposable candidate and copy unrelated files
+        // (or secrets) into the rollback artifact.
+        if fs::symlink_metadata(&source)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            continue;
+        }
         let target = to.join(entry.file_name());
         if source.is_dir() {
             if entry.file_name() == "target" {
@@ -159,16 +180,23 @@ pub fn evaluate(candidate: &Path, artifact_dir: &Path) -> Result<SandboxReport, 
     if !candidate.is_dir() || !candidate.join("Cargo.toml").is_file() {
         return Err("candidate must be a Rust workspace containing Cargo.toml".into());
     }
-    if candidate == Path::new(".")
-        || candidate == std::env::current_dir().map_err(|e| e.to_string())?
+    let active = active_checkout()?;
+    if candidate == Path::new(".") || candidate == active.as_path() || is_inside(candidate, &active)
     {
-        return Err("refusing to evaluate the active repository directory".into());
+        return Err("refusing to evaluate the active repository or a directory inside it".into());
     }
     fs::create_dir_all(artifact_dir).map_err(|e| e.to_string())?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|e| e.to_string())?
-        .as_secs();
+    let stamp = {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| e.to_string())?;
+        format!(
+            "{}-{}-{}",
+            now.as_secs(),
+            std::process::id(),
+            now.subsec_nanos()
+        )
+    };
     let snapshot = artifact_dir.join(format!("rollback-{stamp}"));
     copy_tree(candidate, &snapshot)?;
     let mut report = SandboxReport {
@@ -205,6 +233,22 @@ pub fn evaluate(candidate: &Path, artifact_dir: &Path) -> Result<SandboxReport, 
         serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
+    let manifest = serde_json::json!({
+        "candidate": report.candidate,
+        "snapshot": snapshot.display().to_string(),
+        "artifact_dir": report.artifact_dir,
+        "format_ok": report.format_ok,
+        "tests_ok": report.tests_ok,
+        "rollback_performed": report.rollback_performed,
+        "promoted": false,
+        "requires_human_approval": true,
+        "note": "review artifact only; passing gates never auto-promotes, pushes, or merges a candidate",
+    });
+    fs::write(
+        artifact_dir.join(format!("manifest-{stamp}.json")),
+        serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     Ok(report)
 }
 
@@ -222,6 +266,28 @@ mod tests {
     fn generator_rejects_output_inside_checkout() {
         let here = std::env::current_dir().unwrap();
         assert!(generate_candidate("test", &here.join("target"), None).is_err());
+    }
+
+    #[test]
+    fn relative_paths_inside_checkout_are_detected() {
+        let here = std::env::current_dir().unwrap();
+        assert!(is_inside(Path::new("target/manual-output"), &here));
+        assert!(!is_inside(&std::env::temp_dir(), &here));
+    }
+
+    #[test]
+    fn evaluate_rejects_candidate_inside_active_checkout() {
+        let here = std::env::current_dir().unwrap();
+        let inside = here.join(format!("target/md1-inside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&inside);
+        fs::create_dir_all(&inside).unwrap();
+        fs::write(inside.join("Cargo.toml"), "[package]\n").unwrap();
+        let artifacts =
+            std::env::temp_dir().join(format!("md1-inside-artifacts-{}", std::process::id()));
+        let result = evaluate(&inside, &artifacts);
+        let _ = fs::remove_dir_all(&inside);
+        let _ = fs::remove_dir_all(&artifacts);
+        assert!(result.is_err());
     }
 
     #[test]
