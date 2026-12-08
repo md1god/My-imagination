@@ -117,3 +117,8 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 ## Semantic-verifier independence invariant (2026-12-08)
 
 The `supported` decision now additionally requires at least two distinct, non-empty model identifiers after trimming and case normalization. Multiple judgments emitted by the same model remain in the audit record but cannot satisfy the independent-model condition. `distinct_model_count` is serialized with a default for backward compatibility; confidence is discounted when fewer than two distinct models are present. A regression test covers repeated judgments from one model. This is an independence safeguard, not a truth guarantee; model families can still share training data, providers, or correlated failure modes.
+
+
+## Multi-model verifier execution
+
+`MD1_VERIFIER_MODELS` accepts a comma-separated list of up to two distinct model IDs. The discovery cycle normalizes/deduplicates the list and queries up to two provenance-verified source quotations per configured verifier model. The gateway's free-catalogue and zero-input/output-price checks still apply to each model override; there is no paid fallback. The legacy `MD1_VERIFIER_MODEL` remains a single-model compatibility path. Without two distinct verifier IDs, semantic verification remains insufficient for the `supported` label. This bounded path can consume up to four verifier calls per cycle and remains subject to provider quotas and the daily token budget.
