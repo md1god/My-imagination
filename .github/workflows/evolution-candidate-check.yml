@@ -1,0 +1,247 @@
+name: Isolated Evolution Candidate Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: "Full 40-character commit SHA to evaluate (never promoted automatically)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evolution-candidate-check-${{ inputs.candidate_sha }}
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout current main baseline
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: baseline
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout candidate commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          path: candidate
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install stable Rust for non-executing format check and dependency fetch
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Validate candidate identity and create immutable review snapshots
+        id: snapshot
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::candidate_sha must be a full 40-character lowercase hexadecimal commit SHA"
+            exit 1
+          fi
+          baseline_sha="$(git -C baseline rev-parse HEAD)"
+          candidate_sha="$(git -C candidate rev-parse HEAD)"
+          if [[ "$candidate_sha" != "$CANDIDATE_SHA" ]]; then
+            echo "::error::checked-out candidate SHA does not match the requested SHA"
+            exit 1
+          fi
+          mkdir -p artifacts baseline-source candidate-source
+          tar -C baseline --exclude=.git --exclude=target -cf - . | tar -C baseline-source -xf -
+          tar -C candidate --exclude=.git --exclude=target -cf - . | tar -C candidate-source -xf -
+          tar -C baseline-source -czf artifacts/rollback-baseline.tar.gz .
+          tar -C candidate-source -czf artifacts/candidate-source.tar.gz .
+          git diff --no-index --binary baseline-source candidate-source > artifacts/candidate-diff.patch || diff_rc=$?
+          if [[ "${diff_rc:-0}" -gt 1 ]]; then
+            echo "::error::could not create candidate diff"
+            exit 1
+          fi
+          cat > artifacts/manifest.json <<EOF
+          {
+            "baseline_sha": "$baseline_sha",
+            "candidate_sha": "$candidate_sha",
+            "candidate_path": "candidate-source",
+            "rollback_snapshot": "rollback-baseline.tar.gz",
+            "network_for_tests": "disabled",
+            "api_secrets_in_test_container": false,
+            "automatic_promotion": false
+          }
+          EOF
+          echo "baseline_sha=$baseline_sha" >> "$GITHUB_OUTPUT"
+          echo "candidate_sha=$candidate_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check baseline formatting
+        id: baseline-format
+        shell: bash
+        run: |
+          set -euo pipefail
+          if (cd baseline-source && cargo fmt --all --check); then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check candidate formatting
+        id: candidate-format
+        shell: bash
+        run: |
+          set -euo pipefail
+          if (cd candidate-source && cargo fmt --all --check); then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch locked crates without executing build scripts
+        id: dependencies
+        shell: bash
+        env:
+          CARGO_HOME: ${{ runner.temp }}/candidate-cargo-home
+        run: |
+          set -euo pipefail
+          mkdir -p "$CARGO_HOME"
+          baseline_ok=true
+          candidate_ok=true
+          (cd baseline-source && cargo fetch --locked) || baseline_ok=false
+          (cd candidate-source && cargo fetch --locked) || candidate_ok=false
+          echo "baseline_ok=$baseline_ok" >> "$GITHUB_OUTPUT"
+          echo "candidate_ok=$candidate_ok" >> "$GITHUB_OUTPUT"
+          mkdir -p "$CARGO_HOME/registry" "$CARGO_HOME/git"
+
+      - name: Pull pinned Rust sandbox image
+        if: steps.dependencies.outputs.baseline_ok == 'true' && steps.dependencies.outputs.candidate_ok == 'true'
+        run: docker pull rust:1.100.1-bookworm
+
+      - name: Test baseline in network-isolated container
+        id: baseline-test
+        if: steps.dependencies.outputs.baseline_ok == 'true'
+        shell: bash
+        env:
+          CARGO_HOME: ${{ runner.temp }}/candidate-cargo-home
+        run: |
+          set -euo pipefail
+          mkdir -p target-baseline
+          chmod 777 target-baseline
+          set +e
+          docker run --rm \
+            --network none \
+            --read-only \
+            --security-opt no-new-privileges \
+            --cap-drop ALL \
+            --pids-limit 256 \
+            --user "$(id -u):$(id -g)" \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=2g \
+            -v "$GITHUB_WORKSPACE/baseline-source:/workspace:ro" \
+            -v "$CARGO_HOME/registry:/tmp/cargo/registry:ro" \
+            -v "$CARGO_HOME/git:/tmp/cargo/git:ro" \
+            -v "$GITHUB_WORKSPACE/target-baseline:/target:rw" \
+            -w /workspace \
+            -e HOME=/tmp -e CARGO_HOME=/tmp/cargo -e CARGO_TARGET_DIR=/target \
+            rust:1.100.1-bookworm \
+            sh -lc 'cargo build --release --locked --offline && cargo test --locked --offline' \
+            > artifacts/baseline-sandbox.log 2>&1
+          rc=$?
+          set -e
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          [[ "$rc" -eq 0 ]]
+
+      - name: Test candidate in network-isolated container
+        id: candidate-test
+        if: steps.dependencies.outputs.candidate_ok == 'true'
+        shell: bash
+        env:
+          CARGO_HOME: ${{ runner.temp }}/candidate-cargo-home
+        run: |
+          set -euo pipefail
+          mkdir -p target-candidate
+          chmod 777 target-candidate
+          set +e
+          docker run --rm \
+            --network none \
+            --read-only \
+            --security-opt no-new-privileges \
+            --cap-drop ALL \
+            --pids-limit 256 \
+            --user "$(id -u):$(id -g)" \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=2g \
+            -v "$GITHUB_WORKSPACE/candidate-source:/workspace:ro" \
+            -v "$CARGO_HOME/registry:/tmp/cargo/registry:ro" \
+            -v "$CARGO_HOME/git:/tmp/cargo/git:ro" \
+            -v "$GITHUB_WORKSPACE/target-candidate:/target:rw" \
+            -w /workspace \
+            -e HOME=/tmp -e CARGO_HOME=/tmp/cargo -e CARGO_TARGET_DIR=/target \
+            rust:1.100.1-bookworm \
+            sh -lc 'cargo build --release --locked --offline && cargo test --locked --offline' \
+            > artifacts/candidate-sandbox.log 2>&1
+          rc=$?
+          set -e
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          [[ "$rc" -eq 0 ]]
+
+      - name: Produce scorecards for the review gate
+        if: always() && steps.snapshot.outcome == 'success'
+        shell: bash
+        env:
+          BASELINE_FORMAT: ${{ steps.baseline-format.outputs.ok || 'false' }}
+          CANDIDATE_FORMAT: ${{ steps.candidate-format.outputs.ok || 'false' }}
+          BASELINE_FETCH: ${{ steps.dependencies.outputs.baseline_ok || 'false' }}
+          CANDIDATE_FETCH: ${{ steps.dependencies.outputs.candidate_ok || 'false' }}
+          BASELINE_TEST_EXIT: ${{ steps.baseline-test.outputs.exit_code || '125' }}
+          CANDIDATE_TEST_EXIT: ${{ steps.candidate-test.outputs.exit_code || '125' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+
+          root = Path("artifacts")
+
+          def read_tests(filename):
+              text = (root / filename).read_text(errors="replace") if (root / filename).exists() else ""
+              results = re.findall(r"test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed;", text)
+              passed = sum(int(item[0]) for item in results)
+              failed = sum(int(item[1]) for item in results)
+              return passed, failed
+
+          for label in ("baseline", "candidate"):
+              passed, failed = read_tests(label + "-sandbox.log")
+              fmt = os.environ[label.upper() + "_FORMAT"] == "true"
+              fetched = os.environ[label.upper() + "_FETCH"] == "true"
+              exit_code = int(os.environ[label.upper() + "_TEST_EXIT"])
+              build_ok = fetched and exit_code == 0
+              if not build_ok and passed == 0 and failed == 0:
+                  failed = 1
+              total = passed + failed
+              score = passed / total if total else 0.0
+              card = {
+                  "build_ok": build_ok,
+                  "format_ok": fmt,
+                  "tests_passed": passed,
+                  "tests_failed": failed,
+                  "score": score
+              }
+              (root / (label + "-scorecard.json")).write_text(
+                  json.dumps(card, indent=2) + "\n", encoding="utf-8"
+              )
+          PY
+
+      - name: Upload review bundle (no promotion)
+        if: always() && steps.snapshot.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: evolution-review-${{ inputs.candidate_sha }}
+          path: artifacts/
+          retention-days: 30
+          if-no-files-found: error
