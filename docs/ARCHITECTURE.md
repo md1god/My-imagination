@@ -135,3 +135,10 @@ MD-automation run #21 executed a real free-model search cycle (4 completed searc
 ## Explicit free-model selection fix
 
 The OpenRouter catalogue parser now returns all eligible `:free` models with zero prompt/completion pricing and tool support. The OpenCode CLI selector applies an explicit `MD1_MODEL` match before truncating automatic fallback candidates; automatic mode remains capped at four attempts. Catalogue lookup errors are logged instead of silently disappearing into an empty set. Regression tests cover explicit selection beyond the automatic top-four cap and preserve the bounded automatic fallback.
+
+
+## Evidence-output parser hardening
+
+Live run #24 completed 3 searches (25 results) and fetched one page, but returned zero parsed evidence candidates; two fetch attempts failed (`forbidden`/unclassified). The parser now accepts common schema aliases for evidence arrays and fields (`supporting_sources`, `quote`, `excerpt`, `source_url`, `locator`, etc.) while preserving the exact provenance gates: HTTPS URL must be a returned search result, page must have been fetched, and the quote must match fetched text after whitespace normalization. New diagnostics report JSON parse success and candidate counts without logging raw model output.
+
+OpenRouter documents its free variants as rate-limited (typically 50 requests/day and 20 requests/minute for an unfunded free account). A 99-worker pool therefore needs a persisted multi-day queue; 99 independent model calls in one day cannot be assumed under this quota.
