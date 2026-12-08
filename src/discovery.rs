@@ -1491,8 +1491,11 @@ mod tests {
         let invalid = parse_semantic_judgment("m1", "not json at all", "https://a.example/source");
         assert_eq!(invalid.label, JudgmentLabel::Unclear);
         assert_eq!(invalid.confidence, 0.0);
-        let bad_confidence =
-            parse_semantic_judgment("m1", "{\"label\":\"entails\",\"confidence\":\"high\"}", "https://a.example/source");
+        let bad_confidence = parse_semantic_judgment(
+            "m1",
+            "{\"label\":\"entails\",\"confidence\":\"high\"}",
+            "https://a.example/source",
+        );
         assert_eq!(bad_confidence.confidence, 0.0);
     }
 
