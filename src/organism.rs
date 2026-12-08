@@ -265,8 +265,14 @@ pub fn status() -> Result<(), String> {
     let state = OrganismState::load()?;
     println!("الكيان: {}", state.name);
     println!("دورات التشغيل المسجلة: {}", state.cycles);
-    println!("حقل الفضول القديم (غير مستخدم كمقياس أداء): {:.2}", state.curiosity);
-    println!("حقل السلامة القديم (ليس مقياسًا تجريبيًا): {:.2}", state.integrity_score);
+    println!(
+        "حقل الفضول القديم (غير مستخدم كمقياس أداء): {:.2}",
+        state.curiosity
+    );
+    println!(
+        "حقل السلامة القديم (ليس مقياسًا تجريبيًا): {:.2}",
+        state.integrity_score
+    );
     println!(
         "الهدف الحالي: {}",
         state
@@ -516,9 +522,7 @@ pub fn cycle() -> Result<(), String> {
         goal,
         observation: format!(
             "{}\nGlobal Workspace focus: {} (salience {:.3})",
-            observation,
-            workspace.selected.content,
-            workspace.selected.salience
+            observation, workspace.selected.content, workspace.selected.salience
         ),
         reflection: state.last_reflection.clone(),
         queries: report.search_queries.clone(),

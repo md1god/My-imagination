@@ -109,32 +109,72 @@ impl PerformanceSelfModel {
             return Err("completed fetches exceed attempted fetches".into());
         }
         if self.recent.iter().any(|item| item.cycle == metrics.cycle) {
-            return Err(format!("cycle {} is already present in the self-model", metrics.cycle));
+            return Err(format!(
+                "cycle {} is already present in the self-model",
+                metrics.cycle
+            ));
         }
         self.summary.cycles = self.summary.cycles.saturating_add(1);
         if metrics.used_cloud {
             self.summary.cloud_cycles = self.summary.cloud_cycles.saturating_add(1);
         }
-        self.summary.search_attempts = self.summary.search_attempts.saturating_add(metrics.search_attempts as u64);
-        self.summary.completed_search_calls = self.summary.completed_search_calls.saturating_add(metrics.completed_search_calls as u64);
-        self.summary.fetch_attempts = self.summary.fetch_attempts.saturating_add(metrics.fetch_attempts as u64);
-        self.summary.completed_fetch_calls = self.summary.completed_fetch_calls.saturating_add(metrics.completed_fetch_calls as u64);
-        self.summary.search_results = self.summary.search_results.saturating_add(metrics.search_results as u64);
-        self.summary.fetched_pages = self.summary.fetched_pages.saturating_add(metrics.fetched_pages as u64);
-        self.summary.accepted_quotes = self.summary.accepted_quotes.saturating_add(metrics.accepted_quotes as u64);
-        self.summary.input_tokens = self.summary.input_tokens.saturating_add(metrics.input_tokens);
-        self.summary.output_tokens = self.summary.output_tokens.saturating_add(metrics.output_tokens);
+        self.summary.search_attempts = self
+            .summary
+            .summary
+            .saturating_add(metrics.search_attempts as u64);
+        self.summary.completed_search_calls = self
+            .summary
+            .summary
+            .saturating_add(metrics.completed_search_calls as u64);
+        self.summary.fetch_attempts = self
+            .summary
+            .summary
+            .saturating_add(metrics.fetch_attempts as u64);
+        self.summary.completed_fetch_calls = self
+            .summary
+            .summary
+            .saturating_add(metrics.completed_fetch_calls as u64);
+        self.summary.search_results = self
+            .summary
+            .summary
+            .saturating_add(metrics.search_results as u64);
+        self.summary.fetched_pages = self
+            .summary
+            .summary
+            .saturating_add(metrics.fetched_pages as u64);
+        self.summary.accepted_quotes = self
+            .summary
+            .summary
+            .saturating_add(metrics.accepted_quotes as u64);
+        self.summary.input_tokens = self
+            .summary
+            .summary
+            .saturating_add(metrics.input_tokens);
+        self.summary.output_tokens = self
+            .summary
+            .summary
+            .saturating_add(metrics.output_tokens);
         if metrics.accepted_quotes == 0 {
             self.summary.unverified_cycles = self.summary.unverified_cycles.saturating_add(1);
         }
         for category in &metrics.tool_errors {
             if valid_error_category(category) {
-                let entry = self.summary.classified_tool_errors.entry(category.clone()).or_default();
+                let entry = self
+                    .summary
+                    .classified_tool_errors
+                    .entry(category.clone())
+                    .or_default();
                 *entry = entry.saturating_add(1);
             }
         }
-        self.summary.search_success_rate = ratio(self.summary.completed_search_calls, self.summary.search_attempts);
-        self.summary.fetch_success_rate = ratio(self.summary.completed_fetch_calls, self.summary.fetch_attempts);
+        self.summary.search_success_rate = ratio(
+            self.summary.completed_search_calls,
+            self.summary.search_attempts,
+        );
+        self.summary.fetch_success_rate = ratio(
+            self.summary.completed_fetch_calls,
+            self.summary.fetch_attempts,
+        );
         self.summary.unverified_rate = ratio(self.summary.unverified_cycles, self.summary.cycles);
         self.updated_at_unix = unix_now();
         self.recent.push(metrics);
@@ -177,10 +217,15 @@ impl PerformanceSelfModel {
 fn read_model(path: &Path) -> Result<PerformanceSelfModel, String> {
     let mut file = File::open(path).map_err(|error| error.to_string())?;
     let mut raw = String::new();
-    file.read_to_string(&mut raw).map_err(|error| error.to_string())?;
-    let model: PerformanceSelfModel = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+    file.read_to_string(&mut raw)
+        .map_err(|error| error.to_string())?;
+    let model: PerformanceSelfModel =
+        serde_json::from_str(&raw).map_err(|error| error.to_string())?;
     if model.schema_version != SCHEMA_VERSION {
-        return Err(format!("unsupported self-model schema version: {}", model.schema_version));
+        return Err(format!(
+            "unsupported self-model schema version: {}",
+            model.schema_version
+        ));
     }
     Ok(model)
 }
@@ -202,9 +247,12 @@ fn temporary_path(path: &Path) -> PathBuf {
 fn valid_error_category(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
-        && value
-            .chars()
-            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_' || character == ':' )
+        && value.chars().all(|character| {
+            character.is_ascii_lowercase()
+                || character.is_ascii_digit()
+                || character == '_'
+                || character == ':'
+        })
 }
 
 fn ratio(numerator: u64, denominator: u64) -> Option<f64> {
@@ -223,7 +271,11 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("md1-self-model-{}-{tag}-{}", std::process::id(), unix_now()));
+        let path = std::env::temp_dir().join(format!(
+            "md1-self-model-{}-{tag}-{}",
+            std::process::id(),
+            unix_now()
+        ));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         path
@@ -265,7 +317,10 @@ mod tests {
         assert_eq!(model.summary.unverified_rate, Some(0.0));
         assert_eq!(model.summary.accepted_quotes, 1);
         assert_eq!(model.summary.input_tokens, 100);
-        assert_eq!(model.summary.classified_tool_errors["websearch:error:rate_limited"], 1);
+        assert_eq!(
+            model.summary.classified_tool_errors["websearch:error:rate_limited"],
+            1
+        );
     }
 
     #[test]

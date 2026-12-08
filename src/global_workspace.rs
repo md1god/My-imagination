@@ -6,7 +6,9 @@
 //! and not a launcher for independent model processes.
 
 use crate::council::COUNCIL_COUNT;
-use crate::semantic_memory::{jaccard, normalize_text, token_set, KnowledgeRecord, SemanticMemory, VerificationStatus};
+use crate::semantic_memory::{
+    jaccard, normalize_text, token_set, KnowledgeRecord, SemanticMemory, VerificationStatus,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -142,12 +144,7 @@ pub fn latest<P: AsRef<Path>>(path: P) -> Result<Option<WorkspaceDecision>, Stri
     Ok(None)
 }
 
-pub fn compete(
-    cycle: u64,
-    goal: &str,
-    memory: &SemanticMemory,
-    now: u64,
-) -> WorkspaceDecision {
+pub fn compete(cycle: u64, goal: &str, memory: &SemanticMemory, now: u64) -> WorkspaceDecision {
     let goal_tokens = token_set(goal);
     let mut candidates = vec![WorkspaceCandidate::new(
         "goal:active",
@@ -188,7 +185,11 @@ pub fn compete(
         let content = if record.open_questions.is_empty() {
             record.claim.clone()
         } else {
-            format!("{} — سؤال مفتوح: {}", record.claim, record.open_questions.join("؛ "))
+            format!(
+                "{} — سؤال مفتوح: {}",
+                record.claim,
+                record.open_questions.join("؛ ")
+            )
         };
         let relevance = similarity(&goal_tokens, &token_set(&content));
         if relevance < 0.06 {
@@ -196,9 +197,19 @@ pub fn compete(
         }
         let is_contradiction = !record.contradicts.is_empty();
         let (kind, id, uncertainty, actionability) = if is_contradiction {
-            (CandidateKind::Contradiction, format!("contradiction:{}", record.id), 0.95, 0.9)
+            (
+                CandidateKind::Contradiction,
+                format!("contradiction:{}", record.id),
+                0.95,
+                0.9,
+            )
         } else {
-            (CandidateKind::UnresolvedClaim, format!("claim:{}", record.id), 0.8, 0.7)
+            (
+                CandidateKind::UnresolvedClaim,
+                format!("claim:{}", record.id),
+                0.8,
+                0.7,
+            )
         };
         candidates.push(WorkspaceCandidate::new(
             id,
@@ -268,7 +279,10 @@ fn broadcast_for(kind: CandidateKind) -> Vec<u8> {
     };
     let mut unique = BTreeSet::new();
     unique.extend(councils.iter().copied());
-    unique.into_iter().filter(|id| *id as usize <= COUNCIL_COUNT).collect()
+    unique
+        .into_iter()
+        .filter(|id| *id as usize <= COUNCIL_COUNT)
+        .collect()
 }
 
 #[cfg(test)]
@@ -282,7 +296,10 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        std::env::temp_dir().join(format!("md1-workspace-{}-{tag}-{n}.jsonl", std::process::id()))
+        std::env::temp_dir().join(format!(
+            "md1-workspace-{}-{tag}-{n}.jsonl",
+            std::process::id()
+        ))
     }
 
     #[test]
@@ -291,10 +308,16 @@ mod tests {
         let memory = SemanticMemory::load(&path).unwrap();
         let result = compete(4, "ابحث في مصادر موثوقة عن تاريخ الكتابة", &memory, 100);
         assert!(!result.competition.is_empty());
-        assert!(result.competition.iter().any(|candidate| candidate.kind == CandidateKind::ActiveGoal));
+        assert!(result
+            .competition
+            .iter()
+            .any(|candidate| candidate.kind == CandidateKind::ActiveGoal));
         assert_eq!(result.selected.id, "goal:active");
         assert!(!result.broadcast_to_councils.is_empty());
-        assert!(result.broadcast_to_councils.iter().all(|id| (1..=33).contains(id)));
+        assert!(result
+            .broadcast_to_councils
+            .iter()
+            .all(|id| (1..=33).contains(id)));
         let _ = fs::remove_file(path);
     }
 
@@ -302,11 +325,25 @@ mod tests {
     fn relevant_open_question_can_win_salience_competition() {
         let path = temp_path("question");
         let mut memory = SemanticMemory::load(&path).unwrap();
-        let question = "ما المصادر الأولية المستقلة التي توثق تاريخ الكتابة المسمارية في بلاد الرافدين؟";
-        memory.upsert(KnowledgeDraft::new(KnowledgeKind::Question, question), 10).unwrap();
-        let result = compete(5, "تحقق من المصادر الأولية المستقلة حول تاريخ الكتابة المسمارية في بلاد الرافدين", &memory, 200);
-        assert!(matches!(result.selected.kind, CandidateKind::OpenQuestion | CandidateKind::UnresolvedClaim));
-        assert!(result.competition.windows(2).all(|pair| pair[0].salience >= pair[1].salience));
+        let question =
+            "ما المصادر الأولية المستقلة التي توثق تاريخ الكتابة المسمارية في بلاد الرافدين؟";
+        memory
+            .upsert(KnowledgeDraft::new(KnowledgeKind::Question, question), 10)
+            .unwrap();
+        let result = compete(
+            5,
+            "تحقق من المصادر الأولية المستقلة حول تاريخ الكتابة المسمارية في بلاد الرافدين",
+            &memory,
+            200,
+        );
+        assert!(matches!(
+            result.selected.kind,
+            CandidateKind::OpenQuestion | CandidateKind::UnresolvedClaim
+        ));
+        assert!(result
+            .competition
+            .windows(2)
+            .all(|pair| pair[0].salience >= pair[1].salience));
         let _ = fs::remove_file(path);
     }
 
@@ -314,7 +351,12 @@ mod tests {
     fn unrelated_questions_do_not_enter_workspace() {
         let path = temp_path("unrelated");
         let mut memory = SemanticMemory::load(&path).unwrap();
-        memory.upsert(KnowledgeDraft::new(KnowledgeKind::Question, "كيف تتشكل الثقوب السوداء؟"), 10).unwrap();
+        memory
+            .upsert(
+                KnowledgeDraft::new(KnowledgeKind::Question, "كيف تتشكل الثقوب السوداء؟"),
+                10,
+            )
+            .unwrap();
         let result = compete(1, "تاريخ الكتابة المسمارية", &memory, 100);
         assert_eq!(result.selected.kind, CandidateKind::ActiveGoal);
         assert_eq!(result.competition.len(), 1);
