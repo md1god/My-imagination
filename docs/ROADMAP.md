@@ -26,6 +26,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 - [x] CI passed on e165795 (Global Workspace/self-model and telemetry).
 - [x] CI passed on 9e8bd10 (preregistered experiments and per-experiment ledgers).
+- [x] Fixed the `agents run` CLI compilation regression and verified the command remains bounded to 1–99 independent calls.
 - [ ] Demonstrate a live OpenCode websearch + webfetch cycle with accepted quotation evidence using the current primary research agent.
 - [ ] Demonstrate the same on at least two independent sources.
 - [ ] Measure source independence and claim-level semantic verification; quote match alone is provenance only.

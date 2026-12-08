@@ -117,14 +117,42 @@ fn main() {
         },
         "agents" => match args.get(2).map(String::as_str) {
             Some("run") => {
-                let n = args.get(3).and_then(|s| s.parse::<usize>().ok()).unwrap_or(3).clamp(1, 99);
+                let n = args
+                    .get(3)
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(3)
+                    .clamp(1, 99);
                 let goal = args.iter().skip(4).cloned().collect::<Vec<_>>().join(" ");
-                let goal = if goal.trim().is_empty() { "inspect current state and propose one falsifiable next check".to_string() } else { goal };
-                let runs = agent_runtime::run_agents(&goal, n, None)?;
-                for r in &runs { println!("agent#{:>2} {:<8} {:<24} {}", r.agent_id, r.role, r.council, r.status); }
-                println!("runs={} ok={} offline={} errors={} budget_exhausted={}", runs.len(), runs.iter().filter(|r|r.status=="ok").count(), runs.iter().filter(|r|r.status=="offline").count(), runs.iter().filter(|r|r.status=="error").count(), runs.iter().filter(|r|r.status=="budget_exhausted").count());
-                println!("log: organism/agent_runs.jsonl (functional indicators only; no consciousness claim)");
-                Ok(())
+                let goal = if goal.trim().is_empty() {
+                    "inspect current state and propose one falsifiable next check".to_string()
+                } else {
+                    goal
+                };
+                match agent_runtime::run_agents(&goal, n, None) {
+                    Ok(runs) => {
+                        for r in &runs {
+                            println!(
+                                "agent#{:>2} {:<8} {:<24} {}",
+                                r.agent_id, r.role, r.council, r.status
+                            );
+                        }
+                        println!(
+                            "runs={} ok={} offline={} errors={} budget_exhausted={}",
+                            runs.len(),
+                            runs.iter().filter(|r| r.status == "ok").count(),
+                            runs.iter().filter(|r| r.status == "offline").count(),
+                            runs.iter().filter(|r| r.status == "error").count(),
+                            runs.iter()
+                                .filter(|r| r.status == "budget_exhausted")
+                                .count()
+                        );
+                        println!(
+                            "log: organism/agent_runs.jsonl (functional indicators only; no consciousness claim)"
+                        );
+                        Ok(())
+                    }
+                    Err(error) => Err(format!("agents run failed: {error}")),
+                }
             }
             _ => Err("usage: agents run [n<=99] [goal]".into()),
         },
