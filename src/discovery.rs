@@ -493,6 +493,18 @@ pub struct DiscoveryReport {
     pub output_tokens: Option<u64>,
 }
 
+fn first_nonempty_string<'a>(item: &'a Value, keys: &[&str]) -> String {
+    keys.iter()
+        .find_map(|key| {
+            item[*key]
+                .as_str()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+        })
+        .unwrap_or_default()
+        .to_string()
+}
+
 fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
     let Some(array) = items.as_array() else {
         return Vec::new();
@@ -500,13 +512,13 @@ fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
     array
         .iter()
         .filter_map(|item| {
-            let source = item["source"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            let url = item["url"].as_str().unwrap_or_default().trim().to_string();
-            let note = item["note"].as_str().unwrap_or_default().trim().to_string();
+            let source =
+                first_nonempty_string(item, &["source", "title", "publisher", "source_name"]);
+            let url = first_nonempty_string(item, &["url", "locator", "source_url"]);
+            let note = first_nonempty_string(
+                item,
+                &["note", "quote", "excerpt", "excerpt_or_note", "quoted_text"],
+            );
             if source.is_empty() && url.is_empty() && note.is_empty() {
                 return None;
             }
@@ -520,6 +532,18 @@ fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
             })
         })
         .collect()
+}
+
+fn parse_evidence_field(parsed: &Value, supports: bool) -> Vec<Evidence> {
+    let keys: &[&str] = if supports {
+        &["supporting_evidence", "supporting_sources", "supporting_quotes"]
+    } else {
+        &["counter_evidence", "contradicting_evidence", "counter_sources"]
+    };
+    keys.iter()
+        .find_map(|key| parsed[*key].as_array())
+        .map(|items| parse_evidence_list(&Value::Array(items.clone()), supports))
+        .unwrap_or_default()
 }
 
 /// Keep only evidence whose HTTPS URL was returned by web_search and whose
@@ -728,13 +752,20 @@ pub fn explore(
             tool_errors = result.tool_errors.clone();
             match extract_json_object(&result.answer) {
                 Some(parsed) => {
+                    let parsed_support = parse_evidence_field(&parsed, true);
+                    let parsed_counter = parse_evidence_field(&parsed, false);
+                    eprintln!(
+                        "evidence-output: json_parsed=true support_candidates={} counter_candidates={}",
+                        parsed_support.len(),
+                        parsed_counter.len()
+                    );
                     let (support, support_stats) = retain_search_result_evidence_with_stats(
-                        parse_evidence_list(&parsed["supporting_evidence"], true),
+                        parsed_support,
                         &result.web_search_results,
                         &result.web_fetch_results,
                     );
                     let (counter, counter_stats) = retain_search_result_evidence_with_stats(
-                        parse_evidence_list(&parsed["counter_evidence"], false),
+                        parsed_counter,
                         &result.web_search_results,
                         &result.web_fetch_results,
                     );
@@ -759,7 +790,13 @@ pub fn explore(
                         search_backed,
                     )
                 }
-                None => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), true, false),
+                None => {
+                    eprintln!(
+                        "evidence-output: json_parsed=false answer_chars={}",
+                        result.answer.chars().count()
+                    );
+                    (Vec::new(), Vec::new(), Vec::new(), Vec::new(), true, false)
+                },
             }
         }
         _ => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, false),
@@ -1136,6 +1173,23 @@ mod tests {
         assert_eq!(stats.quote_too_short, 1);
         assert_eq!(stats.quote_mismatch, 1);
         assert_eq!(stats.accepted, 1);
+    }
+
+    #[test]
+    fn evidence_parser_accepts_common_quote_and_locator_aliases() {
+        let parsed = serde_json::json!({
+            "supporting_sources": [{
+                "title": "Example source",
+                "source_url": "https://example.org/paper",
+                "quote": "A verbatim quotation that is long enough to pass provenance validation."
+            }]
+        });
+        let evidence = parse_evidence_field(&parsed, true);
+        assert_eq!(evidence.len(), 1);
+        assert_eq!(evidence[0].source, "Example source");
+        assert_eq!(evidence[0].locator, "https://example.org/paper");
+        assert!(evidence[0].excerpt_or_note.starts_with("A verbatim quotation"));
+        assert!(evidence[0].supports_claim);
     }
 
     #[test]
