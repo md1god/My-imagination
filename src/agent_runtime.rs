@@ -186,13 +186,29 @@ fn worker_output_is_structured(answer: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(answer.trim()) else {
         return false;
     };
-    value.is_object()
-        && value.get("claim").is_some()
-        && value
-            .get("evidence_needed")
-            .is_some_and(serde_json::Value::is_array)
-        && value.get("risk").is_some()
-        && value.get("next_action").is_some()
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    let non_empty_string = |key: &str| {
+        object
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty())
+    };
+    let evidence_is_string_list = object
+        .get("evidence_needed")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|items| {
+            items.iter().all(|item| {
+                item.as_str()
+                    .is_some_and(|value| !value.trim().is_empty())
+            })
+        });
+
+    non_empty_string("claim")
+        && evidence_is_string_list
+        && non_empty_string("risk")
+        && non_empty_string("next_action")
 }
 
 fn retryable_error(output: &str) -> bool {
@@ -479,6 +495,21 @@ mod tests {
         ));
         assert!(!worker_output_is_structured(
             r#"{"claim":"x","evidence_needed":"not-an-array","risk":"low","next_action":"verify"}"#
+        ));
+        assert!(!worker_output_is_structured(
+            r#"{"claim":"","evidence_needed":[],"risk":"low","next_action":"verify"}"#
+        ));
+        assert!(!worker_output_is_structured(
+            r#"{"claim":"x","evidence_needed":[""],"risk":"low","next_action":"verify"}"#
+        ));
+        assert!(!worker_output_is_structured(
+            r#"{"claim":"x","evidence_needed":[42],"risk":"low","next_action":"verify"}"#
+        ));
+        assert!(!worker_output_is_structured(
+            r#"{"claim":"x","evidence_needed":[],"risk":null,"next_action":"verify"}"#
+        ));
+        assert!(!worker_output_is_structured(
+            r#"{"claim":"x","evidence_needed":[],"risk":"low","next_action":" "}"#
         ));
     }
 
