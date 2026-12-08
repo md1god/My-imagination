@@ -58,9 +58,11 @@ pub fn quote_matches_page(quote: &str, page_text: &str) -> bool {
 pub fn verify_record(record: &mut SourceRecord, page_text: &str) -> bool {
     let ok = canonical_url(&record.url).is_some() && quote_matches_page(&record.quote, page_text);
     record.verified = ok;
-    if record.publisher.is_empty() {
-        record.publisher = publisher_from_url(&record.url);
-    }
+    // Never trust a publisher label supplied by a model or search snippet.
+    // Derive the publisher identity from the canonical URL host instead.
+    record.publisher = canonical_url(&record.url)
+        .map(|url| publisher_from_url(&url))
+        .unwrap_or_default();
     record.locator = canonical_url(&record.url).unwrap_or_else(|| record.url.clone());
     ok
 }
@@ -80,11 +82,12 @@ pub fn dedupe(records: &mut Vec<SourceRecord>) {
 pub fn independent_publishers(records: &[SourceRecord]) -> usize {
     let mut seen: HashSet<String> = HashSet::new();
     for r in records.iter().filter(|r| r.verified) {
-        let p = if r.publisher.is_empty() {
-            publisher_from_url(&r.url)
-        } else {
-            r.publisher.to_lowercase()
-        };
+        // Publisher independence is URL-host based. A model-controlled
+        // publisher string must not let two pages on one host masquerade
+        // as independent publishers.
+        let p = canonical_url(&r.url)
+            .map(|url| publisher_from_url(&url))
+            .unwrap_or_default();
         if !p.is_empty() {
             seen.insert(p);
         }
@@ -131,6 +134,70 @@ mod tests {
             canonical_url("https://example.com/a").as_deref(),
             Some("https://example.com/a")
         );
+    }
+
+    #[test]
+    fn model_supplied_publisher_labels_cannot_forge_independence() {
+        let mut same_host_a = SourceRecord {
+            url: "https://publisher.example/a".into(),
+            title: "A".into(),
+            publisher: "Fake Publisher One".into(),
+            quote: "verified quote with enough characters".into(),
+            locator: String::new(),
+            verified: false,
+            supports_claim: true,
+            published_at: None,
+            quote_offset_chars: None,
+        };
+        let mut same_host_b = SourceRecord {
+            url: "https://publisher.example/b".into(),
+            title: "B".into(),
+            publisher: "Fake Publisher Two".into(),
+            quote: "another verified quote with enough characters".into(),
+            locator: String::new(),
+            verified: false,
+            supports_claim: true,
+            published_at: None,
+            quote_offset_chars: None,
+        };
+        let quote_a = same_host_a.quote.clone();
+        let quote_b = same_host_b.quote.clone();
+        assert!(verify_record(&mut same_host_a, &quote_a));
+        assert!(verify_record(&mut same_host_b, &quote_b));
+        assert_eq!(same_host_a.publisher, "publisher.example");
+        assert_eq!(same_host_b.publisher, "publisher.example");
+        assert_eq!(independent_publishers(&[same_host_a, same_host_b]), 1);
+    }
+
+    #[test]
+    fn distinct_url_hosts_remain_distinct_despite_same_supplied_label() {
+        let mut a = SourceRecord {
+            url: "https://alpha.example/a".into(),
+            title: "A".into(),
+            publisher: "Claimed Publisher".into(),
+            quote: "verified quote with enough characters".into(),
+            locator: String::new(),
+            verified: false,
+            supports_claim: true,
+            published_at: None,
+            quote_offset_chars: None,
+        };
+        let mut b = SourceRecord {
+            url: "https://beta.example/b".into(),
+            title: "B".into(),
+            publisher: "Claimed Publisher".into(),
+            quote: "another verified quote with enough characters".into(),
+            locator: String::new(),
+            verified: false,
+            supports_claim: true,
+            published_at: None,
+            quote_offset_chars: None,
+        };
+        let quote_a = a.quote.clone();
+        let quote_b = b.quote.clone();
+        assert!(verify_record(&mut a, &quote_a));
+        assert!(verify_record(&mut b, &quote_b));
+        assert_eq!(independent_publishers(&[a, b]), 2);
     }
 
     #[test]
