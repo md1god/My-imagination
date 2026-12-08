@@ -33,6 +33,10 @@ pub struct AgentRunRecord {
     pub note: String,
     pub attempts: u8,
     pub cancelled: bool,
+    /// Wall-clock time spent on this agent's attempts (including retry
+    /// backoff observed by the worker). Zero for queued-cancelled records.
+    #[serde(default)]
+    pub duration_ms: u64,
 }
 
 fn role_label(role: AgentRole) -> &'static str {
@@ -86,7 +90,18 @@ fn base_record(agent: &Agent, goal: &str) -> AgentRunRecord {
             .into(),
         attempts: 1,
         cancelled: false,
+        duration_ms: 0,
     }
+}
+
+/// (max, mean) of per-agent durations in milliseconds; `(0, 0)` when empty.
+fn summarize_durations(records: &[AgentRunRecord]) -> (u64, u64) {
+    if records.is_empty() {
+        return (0, 0);
+    }
+    let max = records.iter().map(|r| r.duration_ms).max().unwrap_or(0);
+    let total: u64 = records.iter().map(|r| r.duration_ms).sum();
+    (max, total / records.len() as u64)
 }
 
 fn run_one(brain: Option<&Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
@@ -187,6 +202,7 @@ fn run_with_retry(
     goal: &str,
     cancel: &CancellationToken,
 ) -> AgentRunRecord {
+    let started = Instant::now();
     let max_attempts = configured_retries().saturating_add(1);
     let mut last = run_one(brain, agent, goal);
     while last.status == "error"
@@ -199,7 +215,9 @@ fn run_with_retry(
     {
         thread::sleep(Duration::from_millis(100 * u64::from(last.attempts)));
         if cancel.is_cancelled() {
-            return cancelled_record(agent, goal, "cancelled during retry backoff");
+            let mut record = cancelled_record(agent, goal, "cancelled during retry backoff");
+            record.duration_ms = started.elapsed().as_millis() as u64;
+            return record;
         }
         let mut next = run_one(brain, agent, goal);
         next.attempts = last.attempts.saturating_add(1);
@@ -209,6 +227,7 @@ fn run_with_retry(
         );
         last = next;
     }
+    last.duration_ms = started.elapsed().as_millis() as u64;
     last
 }
 
@@ -254,6 +273,7 @@ pub fn run_agents_with_token(
     model_override: Option<&str>,
     cancel: CancellationToken,
 ) -> Result<Vec<AgentRunRecord>, String> {
+    let run_started = Instant::now();
     let max_agents = max_agents.clamp(1, MAX_AGENTS);
     let mut agents = all_agents();
     agents.truncate(max_agents);
@@ -313,6 +333,13 @@ pub fn run_agents_with_token(
             ),
         });
     }
+    let elapsed_ms = run_started.elapsed().as_millis() as u64;
+    let (max_duration_ms, mean_duration_ms) = summarize_durations(&records);
+    let agents_per_minute = if elapsed_ms > 0 {
+        records.len() as f64 * 60_000.0 / elapsed_ms as f64
+    } else {
+        0.0
+    };
     let summary = serde_json::json!({
         "timestamp_unix": now(),
         "goal": goal.as_str(),
@@ -320,6 +347,10 @@ pub fn run_agents_with_token(
         "completed_agents": records.len(),
         "parallelism": worker_count,
         "queue_bounded": true,
+        "elapsed_ms": elapsed_ms,
+        "agents_per_minute": agents_per_minute,
+        "max_agent_duration_ms": max_duration_ms,
+        "mean_agent_duration_ms": mean_duration_ms,
         "ok": records.iter().filter(|r| r.status == "ok").count(),
         "offline": records.iter().filter(|r| r.status == "offline").count(),
         "errors": records.iter().filter(|r| r.status == "error").count(),
@@ -386,6 +417,28 @@ mod tests {
         let token = CancellationToken::with_timeout(Duration::from_secs(60));
         assert!(!token.is_cancelled());
         token.cancel();
+        assert!(token.is_cancelled());
+    }
+
+    #[test]
+    fn duration_summary_reports_max_and_mean() {
+        let agent = all_agents();
+        let mut records: Vec<AgentRunRecord> = agent
+            .iter()
+            .take(3)
+            .map(|a| base_record(a, "goal"))
+            .collect();
+        records[0].duration_ms = 100;
+        records[1].duration_ms = 300;
+        records[2].duration_ms = 200;
+        assert_eq!(summarize_durations(&records), (300, 200));
+        assert_eq!(summarize_durations(&[]), (0, 0));
+    }
+
+    #[test]
+    fn deadline_cancels_token_without_explicit_cancel() {
+        let token = CancellationToken::with_timeout(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(5));
         assert!(token.is_cancelled());
     }
 }

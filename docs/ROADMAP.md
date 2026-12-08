@@ -60,6 +60,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Bounded threaded task queue with configurable worker count and deterministic result ordering.
 - [x] Cooperative cancellation with deadline, cancelled-result telemetry, and provider-aware transient retries.
 - [x] Failure-matrix regression tests for 429, 5xx, timeout, transport, auth, input and budget errors; retry ceiling and cancellation boundary.
+- [x] Per-agent duration telemetry (`duration_ms`, run `elapsed_ms`, `agents_per_minute`, mean/max agent duration) with unit tests, as the measurement basis for a future quota benchmark.
 - [x] Actual model calls for separate queued role contexts (Explorer, Analyst and Verifier prompts).
 - [x] Isolated prompt context, token accounting, disagreement preservation and worker telemetry.
 - [ ] Benchmark a small worker pool against provider quotas before scaling to 99.
