@@ -203,7 +203,13 @@ impl OrganismState {
 /// Stable identity of an episode for duplicate detection. The timestamp is
 /// deliberately excluded: re-running the same cycle with the same content
 /// must not append a second copy (this bounds log growth across scheduled runs).
-fn episode_key(cycle: u64, kind: &str, goal: &str, observation: &str, queries: &[String]) -> String {
+fn episode_key(
+    cycle: u64,
+    kind: &str,
+    goal: &str,
+    observation: &str,
+    queries: &[String],
+) -> String {
     format!(
         "{cycle}\u{1f}{kind}\u{1f}{goal}\u{1f}{observation}\u{1f}{}",
         queries.join("\u{1f}")
