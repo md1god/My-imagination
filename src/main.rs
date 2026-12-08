@@ -1,6 +1,7 @@
 mod agent_runtime;
 mod audit;
 mod brain;
+mod candidate_sandbox;
 mod council;
 mod discovery;
 mod engine;
@@ -16,6 +17,7 @@ mod scheduler;
 mod seed;
 mod self_model;
 mod semantic_memory;
+mod semantic_verifier;
 mod source;
 mod task;
 mod tools;
@@ -41,6 +43,8 @@ Commands:
                          Gate a candidate scorecard against a baseline (exit 1 = rejected)
   evolve assess-discovery <base> <candidate>
                          Gate discovery-quality metrics against a baseline (exit 1 = rejected)
+  evolve candidate-check <candidate-dir> <artifact-dir>
+                         Run isolated offline checks and rollback the candidate on failure
   experiment preregister <id> <metric> <direction> <baseline-free-model> <candidate-free-model> <hypothesis>
                          Register a randomized, read-only model comparison
   experiment analyze <id>
@@ -63,6 +67,7 @@ Environment (free-first model gateway; empty values are treated as unset):
   MD1_MAX_CALLS_PER_CYCLE Cloud calls per cycle, clamped 1..2 (default 1)
   MD1_MAX_SEARCHES_PER_CYCLE Search/fetch page cap, clamped 0..5 (default 3)
   MD1_DAILY_TOKEN_BUDGET Daily token budget; 0 disables cloud calls (default 12000)
+  MD1_MAX_PARALLEL_AGENTS Parallel worker count for agents run, clamped 1..99 (default 8)
 The OpenCode CLI receives only the existing OpenCode/OpenRouter credentials
 from the automation runner and runs with websearch/webfetch permissions only.
 It prefers OpenRouter :free IDs with zero input/output pricing, then eligible
@@ -209,8 +214,28 @@ fn main() {
                     ),
                 }
             }
+            Some("candidate-check") => {
+                match (args.get(3), args.get(4)) {
+                    (Some(candidate), Some(artifacts)) => candidate_sandbox::evaluate(
+                        std::path::Path::new(candidate),
+                        std::path::Path::new(artifacts),
+                    )
+                    .and_then(|report| {
+                        println!(
+                            "candidate-check format_ok={} tests_ok={} rollback={} promoted={}",
+                            report.format_ok, report.tests_ok, report.rollback_performed, report.promoted
+                        );
+                        if report.failure.is_some() {
+                            Err(report.failure.unwrap_or_else(|| "candidate rejected".into()))
+                        } else {
+                            Ok(())
+                        }
+                    }),
+                    _ => Err("usage: evolve candidate-check <candidate-dir> <artifact-dir>".into()),
+                }
+            }
             _ => Err(
-                "ط£ظ…ط± evolve ط؛ظٹط± ظ…ط¹ط±ظˆظپ. ط§ظ„ط§ط³طھط®ط¯ط§ظ…: evolve assess|assess-discovery <baseline.json> <candidate.json>"
+                "أمر evolve غير معروف. الاستخدام: evolve assess|assess-discovery|candidate-check ..."
                     .into(),
             ),
         },

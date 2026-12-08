@@ -2,9 +2,15 @@ use crate::brain::Brain;
 use crate::council::{all_agents, Agent, AgentRole};
 use crate::organism::{append_episode, now, Episode};
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
+
+const MAX_AGENTS: usize = 99;
+const DEFAULT_PARALLELISM: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentRunRecord {
@@ -52,7 +58,7 @@ fn write_record(path: &Path, record: &AgentRunRecord) -> Result<(), String> {
     f.write_all(b"\n").map_err(|e| e.to_string())
 }
 
-fn run_one(brain: &Option<Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
+fn run_one(brain: Option<&Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
     let base = AgentRunRecord {
         timestamp_unix: now(),
         agent_id: agent.id,
@@ -66,7 +72,7 @@ fn run_one(brain: &Option<Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
         output_tokens: None,
         tool_errors: vec![],
         output: String::new(),
-        note: "bounded single-agent call; no autonomous side effects; no self-modification"
+        note: "bounded independent context; no autonomous side effects; no self-modification"
             .to_string(),
     };
     let Some(brain) = brain else {
@@ -94,23 +100,61 @@ fn run_one(brain: &Option<Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
     }
 }
 
-/// Runs real per-agent model calls in bounded waves.
-/// `max_agents` is clamped to 99. Each agent gets its own call (independent context).
-/// No self-modification, no code writes, no weight updates.
+fn configured_parallelism(agent_count: usize) -> usize {
+    std::env::var("MD1_MAX_PARALLEL_AGENTS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(DEFAULT_PARALLELISM)
+        .clamp(1, MAX_AGENTS)
+        .min(agent_count.max(1))
+}
+
+/// Runs independent model contexts through a bounded shared queue.
+/// The queue never contains more than 99 tasks and the worker count is capped
+/// by `MD1_MAX_PARALLEL_AGENTS` (default 8). Results are written by the caller
+/// thread, avoiding concurrent JSONL corruption.
 pub fn run_agents(
     goal: &str,
     max_agents: usize,
     model_override: Option<&str>,
 ) -> Result<Vec<AgentRunRecord>, String> {
-    let max_agents = max_agents.clamp(1, 99);
+    let max_agents = max_agents.clamp(1, MAX_AGENTS);
     let mut agents = all_agents();
     agents.truncate(max_agents);
-    let brain = Brain::try_new_with_model_override(model_override)?;
+    let brain = Arc::new(Brain::try_new_with_model_override(model_override)?);
+    let queue = Arc::new(Mutex::new(VecDeque::from(agents)));
+    let goal = Arc::new(goal.to_string());
+    let (sender, receiver) = mpsc::channel();
+    let worker_count = configured_parallelism(max_agents);
+    let mut handles = Vec::with_capacity(worker_count);
+
+    for _ in 0..worker_count {
+        let queue = Arc::clone(&queue);
+        let goal = Arc::clone(&goal);
+        let brain = Arc::clone(&brain);
+        let sender = sender.clone();
+        handles.push(thread::spawn(move || loop {
+            let agent = queue.lock().ok().and_then(|mut tasks| tasks.pop_front());
+            let Some(agent) = agent else { break };
+            let record = run_one(brain.as_ref().as_ref(), &agent, &goal);
+            if sender.send(record).is_err() {
+                break;
+            }
+        }));
+    }
+    drop(sender);
+
+    let mut records: Vec<AgentRunRecord> = receiver.into_iter().collect();
+    for handle in handles {
+        handle
+            .join()
+            .map_err(|_| "agent worker panicked; results were not promoted".to_string())?;
+    }
+    records.sort_by_key(|record| record.agent_id);
+
     let out_path = Path::new("organism/agent_runs.jsonl");
-    let mut records = Vec::new();
-    for agent in &agents {
-        let rec = run_one(&brain, agent, goal);
-        write_record(out_path, &rec)?;
+    for rec in &records {
+        write_record(out_path, rec)?;
         let _ = append_episode(&Episode {
             timestamp_unix: rec.timestamp_unix,
             cycle: 0,
@@ -122,21 +166,22 @@ pub fn run_agents(
             ),
             reflection: rec.output.chars().take(500).collect(),
             queries: vec![],
-            provenance_note:
-                "real per-agent call with isolated prompt; bounded by max_agents; no side effects"
-                    .into(),
+            provenance_note: format!(
+                "independent bounded worker; queue_parallelism={worker_count}; no side effects"
+            ),
         });
-        records.push(rec);
     }
     let summary = serde_json::json!({
         "timestamp_unix": now(),
-        "goal": goal,
+        "goal": goal.as_str(),
         "requested_agents": max_agents,
         "completed_agents": records.len(),
-        "ok": records.iter().filter(|r| r.status=="ok").count(),
-        "offline": records.iter().filter(|r| r.status=="offline").count(),
-        "errors": records.iter().filter(|r| r.status=="error").count(),
-        "budget_exhausted": records.iter().filter(|r| r.status=="budget_exhausted").count(),
+        "parallelism": worker_count,
+        "queue_bounded": true,
+        "ok": records.iter().filter(|r| r.status == "ok").count(),
+        "offline": records.iter().filter(|r| r.status == "offline").count(),
+        "errors": records.iter().filter(|r| r.status == "error").count(),
+        "budget_exhausted": records.iter().filter(|r| r.status == "budget_exhausted").count(),
         "models": records.iter().filter_map(|r| r.model.clone()).collect::<std::collections::BTreeSet<_>>(),
         "note": "Functional run log only. Not evidence of consciousness/subjective experience. No code/weights were modified."
     });
@@ -152,11 +197,18 @@ pub fn run_agents(
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn prompt_contains_role_and_no_consciousness_claim() {
         let a = all_agents().remove(0);
         let p = prompt_for(&a, "test goal");
         assert!(p.contains("Explorer"));
         assert!(p.contains("No claims of consciousness"));
+    }
+
+    #[test]
+    fn parallelism_is_bounded_and_never_exceeds_agent_count() {
+        assert_eq!(configured_parallelism(1), 1);
+        assert!(configured_parallelism(99) <= MAX_AGENTS);
     }
 }

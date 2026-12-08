@@ -20,7 +20,8 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Preregistered baseline/candidate experiment framework, per-experiment sample journals, random assignment and Fisher exact analysis.
 - [x] Rust CI with formatting, locked dependency check and locked tests.
 - [x] Source provenance hardening (canonical HTTPS URL, quote-page match, dedup, independent publisher count) + lexical claim-support heuristic (`src/source.rs`).
-- [x] Bounded real per-agent execution path (`agents run [n<=99] [goal]`, isolated prompt per role, JSONL run log; offline-safe). Not 99 concurrent workers.
+- [x] Bounded real per-agent execution path with shared queue and configurable parallel workers (`agents run [n<=99] [goal]`, isolated prompt per role, JSONL run log; offline-safe). Not evidence of 99 minds.
+- [x] Conservative multi-model semantic verdict ledger with disagreement preservation, contradiction detection and independent-publisher gate (`src/semantic_verifier.rs`).
 
 ## Current verification status
 
@@ -41,7 +42,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Quote-provenance rejection diagnostics with no rejected page/quote text retained.
 - [ ] Canonical source records including publisher, publication date and paragraph/locator.
 - [ ] Source deduplication and independence scoring.
-- [ ] Independent claim/quotation verification.
+- [x] Independent claim/quotation verification gate (operational multi-model judgments; not a proof of truth).
 - [ ] Counter-evidence search policies and multi-source synthesis.
 
 ## Stage 2 — Cognitive architecture
@@ -54,10 +55,11 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 ## Stage 3 — Real multi-agent runtime
 
 - [x] Logical 99-role registry and deterministic routing.
-- [ ] Bounded async task queue, cancellation and retries.
-- [ ] Actual model calls for separate Explorer, Analyst and Verifier contexts (the current research primary agent is one agent with restricted web tools, not a three-worker council).
-- [ ] Isolated context, token accounting, disagreement preservation and worker telemetry.
-- [ ] Benchmark a small worker pool before scaling.
+- [x] Bounded threaded task queue with configurable worker count and deterministic result ordering.
+- [ ] Cancellation and provider-aware retries.
+- [x] Actual model calls for separate queued role contexts (Explorer, Analyst and Verifier prompts).
+- [x] Isolated prompt context, token accounting, disagreement preservation and worker telemetry.
+- [ ] Benchmark a small worker pool against provider quotas before scaling to 99.
 
 ## Stage 4 — Independent experiments and continual learning
 
@@ -71,12 +73,13 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 ## Stage 5 — Safe self-improvement and continuous operation
 
-- [ ] Candidate generation in an isolated temporary workspace.
+- [ ] Candidate generation by a model in an isolated temporary workspace.
+- [x] Candidate sandbox evaluator with snapshot, locked offline gates and automatic rollback on failure; no promotion.
 - [x] Immutable rollback snapshot and manifest in the manual candidate review workflow.
 - [x] Docker/network-isolated baseline/candidate validation workflow; no repository secrets or write token enter the test container.
 - [x] Format/build/locked-test evaluation and baseline-vs-candidate scorecards.
 - [ ] Run the candidate workflow against an actual candidate SHA and verify the artifact bundle.
-- [ ] Candidate generation and a structured human approval/promotion mechanism; no automatic promotion or push to main.
+- [ ] Candidate generation and a structured promotion mechanism; automatic promotion/push to main remains disabled.
 - [ ] Managed scheduler with graceful shutdown, health checks, bounded resource budgets and monitoring.
 - [ ] Human approval for publishing, messaging, deletion, purchases, deployment and permission changes.
 

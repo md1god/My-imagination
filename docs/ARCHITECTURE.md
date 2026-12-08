@@ -19,7 +19,7 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | task | Task lifecycle and planning contract |
 | discovery | Hypotheses, counter-evidence, evidence provenance, source/publisher counts, lexical claim-support heuristic, conservative verdicts |
 | source | Canonical HTTPS normalization, quote-page match, dedup, independent publisher counting |
-| agent_runtime | Real bounded per-agent calls (1-99, isolated prompt, JSONL run log); no self-modification |
+| agent_runtime | Bounded shared queue with 1-99 independent calls, configurable worker pool, isolated prompts, ordered JSONL telemetry; no self-modification |
 | evaluation | Evidence and discovery-quality metrics |
 | audit | Append-only JSONL audit events |
 | identity | Persistent identity profile and operating principles |
@@ -28,6 +28,8 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | brain | Compatibility layer over the gateway; explicit offline mode |
 | semantic_memory | Append-only JSONL knowledge, provenance, lexical retrieval, contradiction links and recovery |
 | evolution | Quality scorecards; no source-code promotion |
+| candidate_sandbox | Disposable candidate snapshot, offline format/test gates, automatic restore on failure; never promotes to main |
+| semantic_verifier | Multi-model entailment/contradiction ledger, publisher independence and conservative status |
 | global_workspace | Goal/question/claim/contradiction salience competition and logical council broadcast |
 | self_model | Measured tool success, unverified rate, tokens, error categories and backup recovery |
 | experiment | Preregistered free-model assignment, per-experiment cycle ledger and Fisher exact analysis |
@@ -88,20 +90,22 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 - Cycles are bounded; model calls, searches, tokens and timeouts are constrained.
 - API keys remain in the environment and are never written to the repository.
 - Web content and tool outputs are untrusted data, not executable instructions.
-- The current runtime does not autonomously edit its own source or model weights. The experiment subsystem only changes which already-free model is selected for a cycle; it cannot write code or alter model weights.
+- `agent_runtime` uses a mutex-protected bounded queue and capped worker count (`MD1_MAX_PARALLEL_AGENTS`, default 8, maximum 99). Each task receives a separate prompt and result; the caller writes JSONL, preserving disagreement and avoiding concurrent file corruption. This is parallel computation, not evidence of separate conscious agents.
+- `candidate_sandbox::evaluate` requires a separate Rust checkout, snapshots it under an artifact directory, removes provider secrets from child processes, runs locked offline format/tests, and on failure renames the failed workspace aside then restores the snapshot. It never promotes, pushes, edits `main`, or changes model weights.
+- `semantic_verifier` retains every model judgment and marks mixed entailment/contradiction as `disputed`; `supported` requires at least two verified sources, two publishers and two entailment judgments. This is a conservative operational gate, not a semantic proof.
 - The manual Isolated Evolution Candidate Check workflow accepts a full candidate commit SHA, snapshots current main as a rollback artifact, snapshots the candidate and diff, runs rustfmt and dependency fetch before executing candidate code, then runs baseline and candidate build/tests inside a version-pinned Docker container with network disabled, read-only source, dropped capabilities, no secrets/token, and a separate writable target directory. It uploads scorecards and review artifacts only; it has contents:read and no promotion/push step.
 - The workflow does not generate candidates, modify main, create branches/PRs, or approve a candidate. A human must inspect the diff, scorecards and rollback snapshot and make any adoption decision manually. The workflow has not yet been run against a real candidate SHA.
 - The CLI `agents run` path propagates provider initialization and execution errors through the command result; it does not use an unchecked `?` in `main`, so locked CI compilation covers this operational path.
 
 ## Functional limitations
 
-- The 99 agents are logical records; a small actual multi-agent model runtime is not yet implemented.
-- The current scheduler is deterministic, not an async worker queue.
+- The 99 agents are role records and can now become up to 99 bounded queued calls; they are not 99 independent persistent minds. Cancellation, provider-level per-request cancellation and adaptive retries remain future work.
+- The worker queue is thread-based and bounded, not an async distributed scheduler; GitHub runners remain ephemeral.
 - Semantic retrieval is lexical/Jaccard, not embeddings or a production knowledge graph.
-- Quote provenance is checked, with sanitized rejection counters; independent semantic verification across multiple sources remains unfinished.
+- Quote provenance is checked and semantic judgments are aggregated conservatively; embedding-based entailment, temporal consistency, adversarial source testing and a second independent verifier service remain unfinished.
 - Live web-tool success has not yet been demonstrated consistently with the current free OpenRouter model or the custom primary research agent. The gateway records failed attempts and does not promote them to evidence.
 - There is no autonomous SFT/LoRA/DPO training pipeline or candidate promotion flow.
 - The experiment framework is implemented and tested, but no baseline/candidate experiment has yet collected a sample or produced a real result.
-- Candidate generation and a managed human-approval/promotion mechanism are not implemented; the current candidate workflow only evaluates a manually supplied commit and cannot adopt it.
+- Candidate generation and promotion are intentionally not implemented; the local sandbox evaluates a manually supplied separate checkout and rolls it back on failure. Automatic promotion is not enabled.
 - A GitHub Actions runner is ephemeral, not a 24/7 daemon.
 - Operational self-monitoring is not evidence of subjective experience.
