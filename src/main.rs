@@ -42,6 +42,7 @@ Commands:
   organism status        Show persistent organism state
   organism reflect       Review saved episodes and state
   organism report        Generate evidence-linked report from semantic memory
+  organism corrections   Export contradiction-linked correction pairs with provenance
   organism health        Report load/health status of persisted components
   organism bench         Measure functional indicators (broadcast, ablation, recall, calibration)
   organism cycle         Run one web research cycle
@@ -128,6 +129,7 @@ fn main() {
             "status" => organism::status(),
             "reflect" => organism::reflect(),
             "report" => organism::report(),
+            "corrections" => organism::corrections(),
             "health" => organism::health(),
             "bench" => functional_benchmark::run().map(|bench| {
                 println!(

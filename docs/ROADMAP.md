@@ -72,7 +72,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [ ] Independent datasets and held-out evaluation. (Temporal holdout over the prediction ledger is implemented: second-half Brier/skill scored separately and reported by `organism bench`. Genuinely independent datasets remain unimplemented.)
 - [ ] Novelty checks against literature and prior memory. (Lexical novelty against prior memory is implemented and recorded in each discovery rationale via `SemanticMemory::novelty`; literature-level novelty remains unimplemented.)
 - [x] Statistical tests with multiple-comparison correction (`experiment analyze-family` applies Bonferroni alpha across the declared family and records the corrected alpha per result).
-- [ ] Evidence-linked research reports and correction dataset with provenance. (Evidence-linked report generation is implemented: `organism report` writes derived counts by kind/status and a sourced-record index to `organism/research_report.json`. A curated correction dataset remains unimplemented.)
+- [x] Evidence-linked research reports and correction dataset with provenance. (`organism report` writes derived counts by kind/status and a sourced-record index to `organism/research_report.json`; `organism corrections` exports every explicit contradiction pair with both claims, sources and a provenance flag to `organism/corrections.json`. The export is derived and read-only, not a human-curated ground-truth dataset.)
 - [ ] Skill proposals and version registry; external feedback required. (Append-only proposal registry implemented: `evolve skill-propose`/`skill-list` record versioned, never-applied proposals in `organism/skill_proposals.jsonl`. External feedback collection and any adoption remain human-gated and unimplemented.)
 
 ## Stage 5 — Safe self-improvement and continuous operation
@@ -99,6 +99,13 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [ ] Report operational evidence and uncertainty; never claim proof of phenomenal consciousness.
 
 A checkbox is complete only when implementation, tests and documentation exist.
+
+## Correction export and Windows containment fix — 2026-12-09
+
+- [x] Fix `candidate_sandbox::is_inside` on Windows: canonicalized verbatim paths (`\\?\C:\...`) were compared with plain absolute fallback paths, so a not-yet-existing output directory inside the checkout could compare as outside. Both forms are normalized now, including `\\?\UNC\`. The existing regression test `relative_paths_inside_checkout_are_detected` failed on Windows before the fix and passes after it.
+- [x] Implement `organism corrections`: derived `organism/corrections.json` from explicit contradiction links with older/newer ordering by creation time, both claims, kinds, statuses, sources, URLs, confidence, `equal_timestamp` and `provenance_complete`; no record is modified or resolved. Unit test covers one unordered pair (not two directed links), ordering, provenance and the empty case.
+- [x] Local verification on Windows (GNU toolchain, since the MSVC linker is absent on this machine): `cargo fmt --all --check` clean and 141 tests passed, 0 failed.
+- [ ] Verify the GitHub Rust CI run for the pushed commit (Linux/MSVC is the authoritative gate).
 
 
 ## Verification update — 2026-12-08

@@ -68,6 +68,7 @@ Quote matching establishes provenance of the text only; it does not independentl
 - organism/episodes.jsonl: research and reflection episodes.
 - organism/knowledge.jsonl and .bak: append-only semantic memory and recovery.
 - organism/research_report.json: derived, regenerable evidence-linked report (`organism report`) with counts by kind/status and a sourced-record index; provenance presence is not truth verification.
+- organism/corrections.json: derived correction pairs (`organism corrections`) from explicit contradiction links, each with both claims, kinds, statuses, sources, timestamps and a `provenance_complete` flag. Creation time orders the pair (linking rewrites both `updated_at` values, reported as `equal_timestamp`). The newer claim is not automatically correct and nothing is resolved or deleted.
 - organism/workspace.jsonl: workspace competition and logical broadcast decisions.
 - organism/self_model.json and .bak: measured runtime performance indicators.
 - identity.json, memory.json, and research/: legacy identity and Genesis Seed compatibility data.
@@ -103,6 +104,14 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 - The workflow does not generate candidates, modify main, create branches/PRs, or approve a candidate. A human must inspect the diff, scorecards and rollback snapshot and make any adoption decision manually. The workflow has not yet been run against a real candidate SHA.
 - The CLI `agents run` path propagates provider initialization and execution errors through the command result; it does not use an unchecked `?` in `main`, so locked CI compilation covers this operational path.
 - Manual automation run `48027680155` executed and validated a batch of 20 ledger records (0 `ok`, 8 provider errors, 12 cancelled); the free provider's daily quota was exhausted. Its successful workflow conclusion means offline state/ledger validation and persistence succeeded, not that the agents produced model results.
+
+## Correction dataset
+
+`organism corrections` exports every explicit contradiction pair from semantic memory to `organism/corrections.json`. Each entry names the older and newer record by creation time (tie-broken by update time and id), repeats both claims with kind, verification status, source label, source URL, confidence and timestamp, and records whether both sides carry provenance. It is derived output: no record is modified, resolved, merged or deleted, and recency is a review ordering, not a truth verdict. A human still decides which claim to keep; the export is not a curated ground-truth dataset.
+
+## Candidate path normalization
+
+`candidate_sandbox::is_inside` canonicalizes both paths before comparing. On Windows, `canonicalize` returns verbatim paths (`\\?\C:\...`) while the fallback for a not-yet-existing path does not, which previously made a future output directory inside the checkout compare as "outside". Both forms are now normalized (including `\\?\UNC\`), so the containment guard is consistent on every platform. Regression test: `relative_paths_inside_checkout_are_detected`.
 
 ## Functional limitations
 

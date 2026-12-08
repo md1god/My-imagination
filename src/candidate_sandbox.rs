@@ -48,13 +48,27 @@ fn absolutize(path: &Path) -> std::path::PathBuf {
     }
 }
 
-fn is_inside(path: &Path, parent: &Path) -> bool {
-    let path = absolutize(path)
+/// `canonicalize` on Windows returns verbatim paths (`\\?\C:\...`) while the
+/// fallback for a path that does not exist yet is a plain absolute path.
+/// Comparing the two forms would silently report "outside" for a future
+/// output directory inside the checkout, so both sides are normalized.
+fn normalize_absolute(path: &Path) -> std::path::PathBuf {
+    let resolved = absolutize(path)
         .canonicalize()
         .unwrap_or_else(|_| absolutize(path));
-    let parent = absolutize(parent)
-        .canonicalize()
-        .unwrap_or_else(|_| absolutize(parent));
+    let text = resolved.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return std::path::PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return std::path::PathBuf::from(rest);
+    }
+    resolved
+}
+
+fn is_inside(path: &Path, parent: &Path) -> bool {
+    let path = normalize_absolute(path);
+    let parent = normalize_absolute(parent);
     path == parent || path.starts_with(parent)
 }
 

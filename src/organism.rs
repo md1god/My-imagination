@@ -4,7 +4,7 @@ use crate::brain::Brain;
 use crate::gateway::RunBudget;
 use crate::global_workspace::{self, WorkspaceDecision};
 use crate::self_model::{CapabilitySummary, CycleMetrics, PerformanceSelfModel};
-use crate::semantic_memory::SemanticMemory;
+use crate::semantic_memory::{KnowledgeKind, SemanticMemory, VerificationStatus};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, OpenOptions},
@@ -24,6 +24,7 @@ const SELF_MODEL_PATH: &str = "organism/self_model.json";
 const PREDICTION_PATH: &str = "organism/predictions.jsonl";
 const SELF_MODEL_BAK_PATH: &str = "organism/self_model.json.bak";
 const REPORT_PATH: &str = "organism/research_report.json";
+const CORRECTIONS_PATH: &str = "organism/corrections.json";
 const MAX_CYCLES_PER_RUN: usize = 5;
 const CORE_SKILLS: &str = include_str!("../skills/CORE_SKILLS.md");
 
@@ -383,7 +384,6 @@ fn print_self_model_summary(summary: &CapabilitySummary) {
 /// verification status plus the sourced-record index. Presence of a
 /// source URL is provenance metadata only, not truth verification.
 pub fn build_report(memory: &SemanticMemory) -> serde_json::Value {
-    use crate::semantic_memory::{KnowledgeKind, VerificationStatus};
     let stats = memory.stats();
     let mut by_kind = serde_json::Map::new();
     let mut by_status = serde_json::Map::new();
@@ -406,21 +406,6 @@ pub fn build_report(memory: &SemanticMemory) -> serde_json::Value {
     ] {
         by_status.insert(label.to_string(), serde_json::json!(count));
     }
-    let kind_label = |kind: KnowledgeKind| match kind {
-        KnowledgeKind::Fact => "fact",
-        KnowledgeKind::Discovery => "discovery",
-        KnowledgeKind::Hypothesis => "hypothesis",
-        KnowledgeKind::Question => "question",
-        KnowledgeKind::Inference => "inference",
-        KnowledgeKind::Opinion => "opinion",
-    };
-    let status_label = |status: VerificationStatus| match status {
-        VerificationStatus::Supported => "supported",
-        VerificationStatus::PartiallySupported => "partially_supported",
-        VerificationStatus::Refuted => "refuted",
-        VerificationStatus::Inconclusive => "inconclusive",
-        VerificationStatus::Unverified => "unverified",
-    };
     let mut sourced_records = Vec::new();
     for record in memory.all() {
         let kind_key = kind_label(record.kind).to_string();
@@ -489,6 +474,114 @@ pub fn report() -> Result<(), String> {
         value["refuted"]
     );
     println!("log: {REPORT_PATH}");
+    Ok(())
+}
+
+fn kind_label(kind: KnowledgeKind) -> &'static str {
+    match kind {
+        KnowledgeKind::Fact => "fact",
+        KnowledgeKind::Discovery => "discovery",
+        KnowledgeKind::Hypothesis => "hypothesis",
+        KnowledgeKind::Question => "question",
+        KnowledgeKind::Inference => "inference",
+        KnowledgeKind::Opinion => "opinion",
+    }
+}
+
+fn status_label(status: VerificationStatus) -> &'static str {
+    match status {
+        VerificationStatus::Supported => "supported",
+        VerificationStatus::PartiallySupported => "partially_supported",
+        VerificationStatus::Refuted => "refuted",
+        VerificationStatus::Inconclusive => "inconclusive",
+        VerificationStatus::Unverified => "unverified",
+    }
+}
+
+/// Derived correction dataset: for every explicit contradiction link, pair
+/// the older and newer record with both claims and their provenance.
+/// Recency orders the pair for review; it never marks the newer claim true,
+/// and no record is modified or resolved by this export.
+pub fn build_corrections(memory: &SemanticMemory) -> serde_json::Value {
+    let mut pairs = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for record in memory.all() {
+        for other_id in &record.contradicts {
+            let other = match memory.get(other_id) {
+                Some(other) => other,
+                None => continue,
+            };
+            let mut ids = [record.id.clone(), other.id.clone()];
+            ids.sort();
+            if !seen.insert(format!("{}|{}", ids[0], ids[1])) {
+                continue;
+            }
+            // Linking a contradiction updates both records' updated_at, so
+            // creation time orders the pair first; updated_at and id break ties.
+            let order_key = |row: &crate::semantic_memory::KnowledgeRecord| {
+                (row.created_at, row.updated_at, row.id.clone())
+            };
+            let (older, newer) = if order_key(record) <= order_key(other) {
+                (record, other)
+            } else {
+                (other, record)
+            };
+            let side = |row: &crate::semantic_memory::KnowledgeRecord| {
+                serde_json::json!({
+                    "id": row.id,
+                    "claim": row.claim,
+                    "kind": kind_label(row.kind),
+                    "verification_status": status_label(row.verification_status),
+                    "source": row.source,
+                    "source_url": row.source_url,
+                    "confidence": row.confidence,
+                    "updated_at": row.updated_at,
+                })
+            };
+            pairs.push(serde_json::json!({
+                "superseded_id": older.id,
+                "superseding_id": newer.id,
+                "equal_timestamp": older.updated_at == newer.updated_at,
+                "provenance_complete": older.has_source() && newer.has_source(),
+                "superseded": side(older),
+                "superseding": side(newer),
+            }));
+        }
+    }
+    let with_provenance = pairs
+        .iter()
+        .filter(|pair| pair["provenance_complete"].as_bool().unwrap_or(false))
+        .count();
+    let equal_timestamps = pairs
+        .iter()
+        .filter(|pair| pair["equal_timestamp"].as_bool().unwrap_or(false))
+        .count();
+    serde_json::json!({
+        "generated_at_unix": now(),
+        "pairs": pairs.len(),
+        "with_provenance": with_provenance,
+        "equal_timestamps": equal_timestamps,
+        "corrections": pairs,
+        "note": "Derived from explicit contradiction links in semantic memory. The newer record is not automatically correct; no record is modified, resolved or deleted. Provenance presence is metadata, not source reliability or truth.",
+    })
+}
+
+/// Generate `organism/corrections.json` from persisted semantic memory and
+/// print a compact summary. Derived output: regenerate any time.
+pub fn corrections() -> Result<(), String> {
+    let memory = SemanticMemory::load_recovering(KNOWLEDGE_PATH, KNOWLEDGE_BAK_PATH)?;
+    let value = build_corrections(&memory);
+    fs::create_dir_all(ROOT).map_err(|e| e.to_string())?;
+    fs::write(
+        CORRECTIONS_PATH,
+        serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    println!(
+        "Corrections: pairs={} with_provenance={} equal_timestamps={}",
+        value["pairs"], value["with_provenance"], value["equal_timestamps"]
+    );
+    println!("log: {CORRECTIONS_PATH}");
     Ok(())
 }
 
@@ -1048,6 +1141,59 @@ mod tests {
             .iter()
             .any(|q| q.as_str().unwrap_or_default().contains("orbits")));
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrections_export_pairs_newer_record_as_superseding_with_provenance() {
+        use crate::semantic_memory::{KnowledgeDraft, KnowledgeKind};
+        let dir = temp_dir("corrections");
+        let path = dir.join("knowledge.jsonl");
+        let mut memory = SemanticMemory::load(&path).unwrap();
+        let older = memory
+            .upsert(
+                KnowledgeDraft::sourced(
+                    KnowledgeKind::Fact,
+                    "the orbital period is 10 days",
+                    "Agency A",
+                    "https://a.example/orbit",
+                ),
+                10,
+            )
+            .unwrap();
+        let newer = memory
+            .upsert(
+                KnowledgeDraft::sourced(
+                    KnowledgeKind::Fact,
+                    "the orbital period is 12 days",
+                    "Agency B",
+                    "https://b.example/orbit",
+                ),
+                20,
+            )
+            .unwrap();
+        memory.link_contradiction(&older, &newer, 21).unwrap();
+
+        let value = build_corrections(&memory);
+        assert_eq!(
+            value["pairs"], 1,
+            "one unordered pair, not two directed links"
+        );
+        assert_eq!(value["with_provenance"], 1);
+        // link_contradiction rewrites both updated_at values, so the export
+        // reports that honestly and orders the pair by creation time instead.
+        assert_eq!(value["equal_timestamps"], 1);
+        assert_eq!(value["corrections"][0]["superseded_id"], older);
+        assert_eq!(value["corrections"][0]["superseding_id"], newer);
+        assert_eq!(
+            value["corrections"][0]["superseding"]["source_url"],
+            "https://b.example/orbit"
+        );
+        // The export is read-only: both records remain, unchanged.
+        assert_eq!(memory.len(), 2);
+
+        let empty = build_corrections(&SemanticMemory::load(dir.join("empty.jsonl")).unwrap());
+        assert_eq!(empty["pairs"], 0);
         let _ = fs::remove_dir_all(&dir);
     }
 
