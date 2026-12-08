@@ -173,3 +173,8 @@ A provider error previously propagated with `?` from `explore`, so the organism 
 
 
 The OpenCode CLI error classifier now marks HTTP 429, `rate limit`, `free-models-per-day`, `Retry-After`, and timeout exit code 124 as non-retryable. Transient connection errors remain eligible for the existing bounded retry. This prevents a free-tier reset interval (which may be many hours) from being treated as a short transient retry and allows the explicit offline fallback to proceed promptly.
+
+
+## Resumable 99-worker LLM queue
+
+`agent_runtime` now reads the persistent `organism/agent_runs.jsonl` ledger and skips only `status=ok` records for the same goal. Each invocation processes the next pending batch, up to the requested count (maximum 99). A worker is checkpointed as `ok` only if its response parses as JSON with `claim`, array-valued `evidence_needed`, `risk`, and `next_action`; malformed responses and provider errors remain pending for a later batch. The automation runs at most 20 workers/day with concurrency 5, persists both the append-only ledger and summary, and uses the existing zero-price OpenRouter model gate. With a 50-request/day free-tier ceiling, this leaves headroom for the research cycle and two-model verification; a full 99-worker sweep takes at least five daily batches. The first live batch is still pending quota reset.
