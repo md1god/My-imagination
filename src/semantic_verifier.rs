@@ -6,6 +6,7 @@
 
 use crate::source::{independent_publishers, SourceRecord};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JudgmentLabel {
@@ -27,6 +28,8 @@ pub struct SemanticVerification {
     pub claim: String,
     pub verified_source_count: usize,
     pub independent_publisher_count: usize,
+    #[serde(default)]
+    pub distinct_model_count: usize,
     pub entailment_count: usize,
     pub contradiction_count: usize,
     pub unclear_count: usize,
@@ -36,10 +39,10 @@ pub struct SemanticVerification {
     pub warnings: Vec<String>,
 }
 
-/// Aggregate independent judgments without erasing disagreement.
-/// A claim is `supported` only when it has at least two verified sources from
-/// two publishers and no contradiction judgment. This is a decision policy,
-/// not a proof of truth or an LLM consciousness test.
+/// Aggregate judgments without erasing disagreement. Repeated outputs from
+/// one model are retained for audit but never count as independent model votes.
+/// A claim is `supported` only with two verified sources, two publishers and
+/// two distinct non-empty model identifiers. This is a policy, not proof.
 pub fn verify_claim(
     claim: &str,
     sources: &[SourceRecord],
@@ -47,6 +50,12 @@ pub fn verify_claim(
 ) -> SemanticVerification {
     let verified: Vec<SourceRecord> = sources.iter().filter(|s| s.verified).cloned().collect();
     let publishers = independent_publishers(&verified);
+    let distinct_models: BTreeSet<String> = judgments
+        .iter()
+        .map(|j| j.model.trim().to_ascii_lowercase())
+        .filter(|model| !model.is_empty())
+        .collect();
+    let distinct_model_count = distinct_models.len();
     let entailment_count = judgments
         .iter()
         .filter(|j| j.label == JudgmentLabel::Entails)
@@ -62,6 +71,9 @@ pub fn verify_claim(
     }
     if publishers < 2 {
         warnings.push("استقلال ناشرين غير كافٍ للتحقق متعدد المصادر".into());
+    }
+    if distinct_model_count < 2 {
+        warnings.push("يلزم نموذجان مختلفان على الأقل؛ تكرار أحكام النموذج نفسه لا يصنع تحققًا مستقلًا".into());
     }
     if contradiction_count > 0 && entailment_count > 0 {
         warnings.push("تعارض صريح بين أحكام النماذج أو الأدلة؛ حُفظ ولم يُسوَّ بالإجماع".into());
@@ -89,12 +101,17 @@ pub fn verify_claim(
         (confidence_sum / entailment_count as f64)
             * (publishers.min(2) as f64 / 2.0)
             * (verified.len().min(2) as f64 / 2.0)
+            * (distinct_model_count.min(2) as f64 / 2.0)
     };
     let status = if contradiction_count > 0 && entailment_count > 0 {
         "disputed"
     } else if contradiction_count > 0 && entailment_count == 0 {
         "contradicted"
-    } else if entailment_count >= 2 && verified.len() >= 2 && publishers >= 2 {
+    } else if entailment_count >= 2
+        && verified.len() >= 2
+        && publishers >= 2
+        && distinct_model_count >= 2
+    {
         "supported"
     } else {
         "insufficient-evidence"
@@ -103,6 +120,7 @@ pub fn verify_claim(
         claim: claim.to_string(),
         verified_source_count: verified.len(),
         independent_publisher_count: publishers,
+        distinct_model_count,
         entailment_count,
         contradiction_count,
         unclear_count,
@@ -140,17 +158,34 @@ mod tests {
     }
 
     #[test]
-    fn requires_independent_sources_and_preserves_support() {
+    fn requires_independent_sources_publishers_and_models() {
         let result = verify_claim(
             "claim",
             &[source("https://a.example/x"), source("https://b.example/y")],
             vec![
-                judgment("m1", JudgmentLabel::Entails),
-                judgment("m2", JudgmentLabel::Entails),
+                judgment("model-a", JudgmentLabel::Entails),
+                judgment("model-b", JudgmentLabel::Entails),
             ],
         );
         assert_eq!(result.status, "supported");
         assert_eq!(result.independent_publisher_count, 2);
+        assert_eq!(result.distinct_model_count, 2);
+    }
+
+    #[test]
+    fn repeated_judgments_from_one_model_are_not_independent_votes() {
+        let result = verify_claim(
+            "claim",
+            &[source("https://a.example/x"), source("https://b.example/y")],
+            vec![
+                judgment("same-model", JudgmentLabel::Entails),
+                judgment(" SAME-MODEL ", JudgmentLabel::Entails),
+            ],
+        );
+        assert_eq!(result.entailment_count, 2);
+        assert_eq!(result.distinct_model_count, 1);
+        assert_eq!(result.status, "insufficient-evidence");
+        assert!(result.warnings.iter().any(|w| w.contains("نموذجان مختلفان")));
     }
 
     #[test]
