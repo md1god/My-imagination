@@ -272,7 +272,9 @@ fn read_cycle_log(id: &str) -> Result<Vec<CycleMetrics>, String> {
             continue;
         }
         if cycles.len() >= MAX_EXPERIMENT_CYCLES {
-            return Err(format!("experiment cycle log exceeds safety cap of {MAX_EXPERIMENT_CYCLES}"));
+            return Err(format!(
+                "experiment cycle log exceeds safety cap of {MAX_EXPERIMENT_CYCLES}"
+            ));
         }
         let cycle: CycleMetrics = serde_json::from_str(line)
             .map_err(|error| format!("invalid experiment cycle at line {}: {error}", index + 1))?;
