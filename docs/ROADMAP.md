@@ -235,6 +235,8 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Extend lexical retrieval's secondary search fields to include source/publisher labels and source URLs, allowing queries about a publisher or URL to retrieve the associated knowledge record.
 - [x] Add a regression test for recall by `earthobservatory.nasa` source provenance.
 - [x] Document that this is lexical source-aware recall, not semantic entailment, embeddings, or proof of memory understanding.
+- [x] Run `cargo fmt --all --check` and `cargo test --locked` after rebasing onto upstream main: formatting passed and 112 tests passed, 0 failed.
+- [x] Verify GitHub Rust CI run #217 succeeded for the pushed code (`5c9c23671805af015c597f751536967b0de2f5b2`).
 - [ ] Add temporal/provenance quality weighting only after an explicit scoring contract and ranking tests; do not treat a URL token match as evidence that its source is reliable.
 - [ ] Evaluate multilingual and adversarial retrieval on a held-out dataset before describing retrieval quality as validated.
 
