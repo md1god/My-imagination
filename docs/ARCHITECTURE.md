@@ -112,3 +112,8 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 - Candidate generation and promotion are intentionally not implemented; the local sandbox evaluates a manually supplied separate checkout and rolls it back on failure. Automatic promotion is not enabled.
 - A GitHub Actions runner is ephemeral, not a 24/7 daemon.
 - Operational self-monitoring is not evidence of subjective experience.
+
+
+## Semantic-verifier independence invariant (2026-12-08)
+
+The `supported` decision now additionally requires at least two distinct, non-empty model identifiers after trimming and case normalization. Multiple judgments emitted by the same model remain in the audit record but cannot satisfy the independent-model condition. `distinct_model_count` is serialized with a default for backward compatibility; confidence is discounted when fewer than two distinct models are present. A regression test covers repeated judgments from one model. This is an independence safeguard, not a truth guarantee; model families can still share training data, providers, or correlated failure modes.
