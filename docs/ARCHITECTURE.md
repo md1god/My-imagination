@@ -239,6 +239,8 @@ The companion workflow must interpret the optional `run_agents` dispatch input a
 
 The provenance layer derives publisher identity from the canonical HTTPS URL host and overwrites any publisher label supplied by a model/search result. The independent-publisher count uses only this URL-derived identity. This closes a source-independence spoofing path in which two URLs on one host could be assigned different model-generated publisher names. Host diversity is only a conservative proxy: distinct hosts may share corporate ownership or editorial control, so it is not proof of source independence.
 
+Since 2026-12-09 the host is grouped to a registrable-domain approximation (`source::publisher_group`): a heuristic, not the Public Suffix List. Subdomains of one site (`www.` / `blog.`) count once, country-code second-level suffixes (`bbc.co.uk` vs `itv.co.uk`) stay distinct, and shared multi-tenant platforms (`alice.github.io` / `bob.github.io`) collapse to one publisher. Every remaining error direction can only lower the independence count, never raise it, because the semantic gate treats two publishers as a minimum requirement. IP hosts are kept verbatim. Syndication, corporate shared ownership and a full PSL remain future work, so the count is still not strong editorial-independence evidence.
+
 
 ## Worker quota circuit breaker
 

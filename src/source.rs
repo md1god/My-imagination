@@ -36,15 +36,51 @@ pub fn canonical_url(raw: &str) -> Option<String> {
     Some(parsed.to_string())
 }
 
+/// Conservative publisher grouping from a host name.
+///
+/// This is a heuristic, not the Public Suffix List: a two-letter country
+/// code after a common generic label (`co.uk`, `com.au`, `co.jp` ...) keeps
+/// three labels, everything else keeps two. Shared multi-tenant platforms
+/// (`alice.github.io`, `bob.github.io`) therefore collapse to one publisher,
+/// which can only make independence harder, never easier. A full PSL and
+/// syndication/ownership data remain future work.
+pub fn publisher_group(host: &str) -> String {
+    let host = host.trim_end_matches('.').to_lowercase();
+    let labels: Vec<&str> = host.split('.').filter(|label| !label.is_empty()).collect();
+    if labels.len() <= 2 {
+        return labels.join(".");
+    }
+    let tld = labels[labels.len() - 1];
+    let second = labels[labels.len() - 2];
+    let multi_label_suffix = tld.len() == 2
+        && matches!(
+            second,
+            "co" | "com"
+                | "org"
+                | "net"
+                | "ac"
+                | "gov"
+                | "edu"
+                | "ne"
+                | "or"
+                | "go"
+                | "mil"
+                | "sch"
+        );
+    let take = if multi_label_suffix { 3 } else { 2 };
+    labels[labels.len().saturating_sub(take)..].join(".")
+}
+
 pub fn publisher_from_url(raw: &str) -> String {
     let Some(parsed) = url::Url::parse(raw).ok() else {
         return String::new();
     };
-    parsed
-        .host_str()
-        .unwrap_or_default()
-        .trim_start_matches("www.")
-        .to_lowercase()
+    match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => return ip.to_string(),
+        Some(url::Host::Ipv6(ip)) => return ip.to_string(),
+        _ => {}
+    }
+    publisher_group(parsed.host_str().unwrap_or_default())
 }
 
 pub fn normalize_quote(text: &str) -> String {
@@ -284,6 +320,31 @@ mod tests {
         dedupe(&mut rs);
         assert_eq!(rs.len(), 2);
         assert_eq!(independent_publishers(&rs), 2);
+    }
+
+    #[test]
+    fn publisher_groups_subdomains_and_country_suffixes_conservatively() {
+        // Subdomains of one site share a publisher.
+        assert_eq!(
+            publisher_from_url("https://www.example.com/a"),
+            publisher_from_url("https://blog.example.com/b")
+        );
+        assert_eq!(
+            publisher_from_url("https://www.example.com/a"),
+            "example.com"
+        );
+        // Country-code second-level suffixes keep the real registrable domain.
+        assert_eq!(publisher_from_url("https://news.bbc.co.uk/x"), "bbc.co.uk");
+        assert_eq!(publisher_from_url("https://www.itv.co.uk/y"), "itv.co.uk");
+        // Multi-tenant platforms collapse to one publisher: a conservative
+        // undercount, never an inflated independence count.
+        assert_eq!(
+            publisher_from_url("https://alice.github.io/a"),
+            publisher_from_url("https://bob.github.io/b")
+        );
+        // IP hosts are never split by the label heuristic.
+        assert_eq!(publisher_from_url("https://127.0.0.1/a"), "127.0.0.1");
+        assert_eq!(publisher_from_url("https://[::1]/a"), "::1");
     }
 
     #[test]
