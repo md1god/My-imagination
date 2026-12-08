@@ -107,7 +107,8 @@ impl Hypothesis {
 /// Outcome of one discovery cycle. `Unverified` means no sourced evidence
 /// was obtained at all (including every offline cycle); it is never a
 /// positive claim.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DiscoveryOutcome {
     Supported,
     PartiallySupported,
@@ -275,7 +276,7 @@ pub fn choose_question(memory: &SemanticMemory, exclude_last: &str, goal: &str) 
     format!("ما الدليل القابل للتحقق بشأن الهدف الحالي: {goal}")
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiscoveryReport {
     pub question: String,
     pub hypothesis_claim: String,
