@@ -228,3 +228,11 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Change both worker execution and ledger-validation conditions to default enabled; only an explicit `run_agents=false` skips the batch.
 - [ ] Verify the corrected workflow with a manual dispatch and inspect the actual worker ledger; a successful research-cycle job alone does not prove worker execution.
 - [ ] Wait for OpenRouter free quota availability before expecting LLM worker successes; run #39 received HTTP 429 and completed only an evidence-free offline cycle.
+
+
+## Source-independence hardening — 2026-12-08
+
+- [x] Derive publisher identity from canonical verified URL hosts; ignore model/search-supplied publisher labels.
+- [x] Add regression tests preventing same-host publisher-label spoofing and preserving distinct-host counting.
+- [ ] Run `cargo fmt --all --check` and `cargo test --locked` on this commit and verify GitHub Actions.
+- [ ] Improve publisher ownership resolution (registrable domains, syndication, shared ownership) before treating host diversity as strong editorial independence evidence.
