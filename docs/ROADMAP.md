@@ -189,3 +189,15 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [ ] Run the updated Rust formatting and locked test gates on the resulting main commit and verify GitHub Actions.
 - [ ] Extend verifier inputs from isolated quotations to bounded surrounding page context and paragraph locators; validate context completeness before semantic judgments.
 - [ ] Demonstrate a live cycle with two genuinely distinct free verifier models affirming the same independently published sources.
+
+
+## Latest verification — 2026-12-08
+
+- [x] Rust CI #191: formatting passed; locked test suite passed (108 passed, 0 failed).
+- [x] Companion workflow #38: Rust build, offline organism cycle, persistent-state validation, and persistence job completed successfully (cycles=8; episodes=16; knowledge=19; workspace decisions=6).
+- [x] Remove the temporary push-only smoke-test trigger; retain scheduled and manual-dispatch operation.
+- [ ] Add a dedicated regression test that exercises the exact duplicate-offline episode fallback. Run #38 passed the normal offline-discovery path; it did not hit the duplicate branch.
+- [ ] Run and validate the next scheduled 20-worker batch after the OpenRouter free-tier reset (published reset in the observed response: 2026-12-09 00:00 UTC; workflow schedule: 03:17 UTC).
+- [ ] Demonstrate live two-model agreement on the same two independently published, quote-verified sources.
+- [ ] Extend semantic verification from isolated quotations to bounded source-page context and paragraph locators.
+- [ ] Implement a separately evaluated, free training pipeline for model-weight updates; current continuous learning is state/memory/experiment based, not weight training.
