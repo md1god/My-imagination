@@ -119,6 +119,6 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 - [x] Confirm the scheduled automation can execute a real cloud web-search/web-fetch cycle using a free model.
 - [x] Preserve the fail-closed state validator: run #21 had 30 search results and two fetched pages but zero quotation candidates, so persistence was rejected.
-- [x] Pin the next research attempt to a currently listed zero-price, tool-capable model (`openrouter/google/gemma-4-31b-it:free`) while retaining live price validation and two free verifier models.
+- [x] Replace the rejected Gemma override with OpenCode catalogue-listed `-free` models for research and two verifier roles; live price validation remains mandatory.
 - [ ] Demonstrate a new cycle with at least one exact, source-backed quotation accepted by the provenance filter and successfully persisted.
 - [ ] Demonstrate two distinct verifier models each returning `Entails` for eligible source quotations; configuration alone is not execution evidence.
