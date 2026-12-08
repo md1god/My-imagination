@@ -25,13 +25,16 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | gateway | Free-first OpenCode CLI gateway with OpenRouter :free model selection |
 | brain | Compatibility layer over the gateway; explicit offline mode |
 | semantic_memory | Append-only JSONL knowledge, provenance, lexical retrieval, contradiction links and recovery |
-| evolution | Scorecard gates; no source-code promotion |
+| evolution | Quality scorecards; no source-code promotion |
+| global_workspace | Goal/question/claim/contradiction salience competition and logical council broadcast |
+| self_model | Measured tool success, unverified rate, tokens, error categories and backup recovery |
+| experiment | Preregistered free-model assignment, per-experiment cycle ledger and Fisher exact analysis |
 | seed / memory | Legacy Genesis Seed functionality retained for compatibility |
 
 ## Tool and evidence layer
 
 - skills/CORE_SKILLS.md supplies research, falsification, provenance and metacognitive guidelines.
-- organism.rs embeds the skill file and includes current Global Workspace focus in the discovery prompt (when the workspace module is enabled).
+- organism.rs embeds the skill file and current Global Workspace focus in every discovery prompt; the selected focus and logical council broadcast are persisted.
 - OpenCode CLI 2.x is the model/tool orchestrator. The configured web-search provider is TinyFish keyless; webfetch retrieves pages.
 - The runner may provide existing OpenCode and OpenRouter credentials from MD-automation; no new secret is required in My-imagination.
 - Model selection is restricted to model IDs explicitly marked free and confirmed zero input/output pricing. OpenRouter candidates must support tools, text input/output and sufficient context.
@@ -63,18 +66,26 @@ Quote matching establishes provenance of the text only; it does not independentl
 
 ## Global Workspace
 
-The Global Workspace competes among the active goal, open questions, unresolved claims and contradictions. It scores candidates using deterministic, bounded salience inputs (goal relevance, novelty, uncertainty and actionability), selects one focus and records the decision. The broadcast is a list of logical council recipients, not evidence that those councils were run as separate LLM workers.
+The Global Workspace is active in every organism cycle. It competes among the active goal, relevant open questions, unresolved claims and contradictions. Salience uses fixed weights: goal relevance 0.40, novelty 0.20, uncertainty 0.20 and actionability 0.20. It selects one focus, appends the ranked competition to organism/workspace.jsonl, and supplies a focus context to the discovery prompt. Its council broadcast is deterministic logical routing, not evidence that the councils were run as separate LLM workers.
 
 ## Performance self-model
 
-The self-model is a record of measured system behavior: cycle counts, successful and attempted web tool calls, pages fetched, accepted quotations, token usage and error rates. Rates remain undefined when there are no attempts. It is not a model of subjective experience, and self-declared confidence is not a self-model metric.
+The self-model is updated after each cycle from measured behavior: cloud cycles, search/fetch attempts and completions, results, pages, accepted quotations, token use and sanitized tool-error categories. Search/fetch rates and unverified-cycle rate remain undefined when denominators are zero. It retains 32 recent observations and a cumulative summary, uses atomic writes and a backup recovery path, and is displayed by organism status. It is not a model of subjective experience, and self-declared confidence is not a self-model metric.
+
+## Preregistered experiments
+
+A spec is created with the experiment preregister command and cannot overwrite an existing ID. Each organism cycle assigned to an experiment receives a random baseline/candidate group by default and a per-instance model override; the process environment is not mutated. Only OpenCode-routed cloud cycles are eligible, preserving web-tool telemetry.
+
+Each group must use a clearly labelled free model (:free or -free), and the gateway then validates the live catalogue, zero input/output pricing, context, text modalities and tool support. The per-experiment append-only ledger is independent of the self-model's 32-cycle rolling window and is capped at 2,000 observations.
+
+The analyzer measures binary cycle success for one preregistered metric and uses a two-sided Fisher exact test at alpha 0.05 after at least five samples per group. It reports inconclusive before that floor or when significance/direction conditions are unmet. This is a bounded operational comparison, not a complete scientific causal model: it does not yet correct for multiple comparisons, time trends, provider quota shifts, source mix, or independent data sets. It never edits or promotes a model.
 
 ## Safety and self-modification
 
 - Cycles are bounded; model calls, searches, tokens and timeouts are constrained.
 - API keys remain in the environment and are never written to the repository.
 - Web content and tool outputs are untrusted data, not executable instructions.
-- The current runtime does not autonomously edit its own source or model weights.
+- The current runtime does not autonomously edit its own source or model weights. The experiment subsystem only changes which already-free model is selected for a cycle; it cannot write code or alter model weights.
 - Any future code/model candidate must be generated in a separate temporary workspace, retain a rollback snapshot, run formatting/build/regression/held-out tests, produce a measurable scorecard, and remain unpromoted until an explicit human approval step. The candidate pipeline must never push to main automatically.
 
 ## Functional limitations
@@ -83,7 +94,9 @@ The self-model is a record of measured system behavior: cycle counts, successful
 - The current scheduler is deterministic, not an async worker queue.
 - Semantic retrieval is lexical/Jaccard, not embeddings or a production knowledge graph.
 - Quote provenance is checked; independent semantic verification across multiple sources remains unfinished.
-- Live web-tool success has not yet been demonstrated consistently with the current free OpenRouter model.
+- Live web-tool success has not yet been demonstrated consistently with the current free OpenRouter model or the custom primary research agent. The gateway records failed attempts and does not promote them to evidence.
 - There is no autonomous SFT/LoRA/DPO training pipeline or candidate promotion flow.
+- The experiment framework is implemented and tested, but no baseline/candidate experiment has yet collected a sample or produced a real result.
+- The separate sandboxed source-candidate evaluation and explicit human approval/promotion mechanism is not implemented.
 - A GitHub Actions runner is ephemeral, not a 24/7 daemon.
 - Operational self-monitoring is not evidence of subjective experience.

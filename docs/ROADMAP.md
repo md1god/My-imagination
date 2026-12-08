@@ -15,13 +15,16 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] OpenCode CLI 2.x / OpenRouter free-first gateway; no Anthropic or local model requirement.
 - [x] Tool-event parser with separate attempts, completed searches/fetches, results/pages and sanitized tool error categories.
 - [x] Regression tests for failed websearch/webfetch events and untrusted generated URLs.
+- [x] Global Workspace salience competition, focus context and logical council broadcast.
+- [x] Performance self-model with cycle metrics, capability rates, token accounting, tool-error categories and recovery backup.
+- [x] Preregistered baseline/candidate experiment framework, per-experiment sample journals, random assignment and Fisher exact analysis.
 - [x] Rust CI with formatting, locked dependency check and locked tests.
 
 ## Current verification status
 
-- [x] Latest CI before tool-telemetry work was green.
-- [ ] Confirm CI for the tool-telemetry commit after its formatting correction.
-- [ ] Demonstrate a live OpenCode websearch + webfetch cycle with accepted quotation evidence.
+- [x] CI passed on e165795 (Global Workspace/self-model and telemetry).
+- [x] CI passed on 9e8bd10 (preregistered experiments and per-experiment ledgers).
+- [ ] Demonstrate a live OpenCode websearch + webfetch cycle with accepted quotation evidence using the current primary research agent.
 - [ ] Demonstrate the same on at least two independent sources.
 - [ ] Measure source independence and claim-level semantic verification; quote match alone is provenance only.
 
@@ -38,8 +41,8 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 ## Stage 2 — Cognitive architecture
 
-- [ ] Global Workspace salience competition and controlled broadcast.
-- [ ] Performance self-model with capability rates, uncertainty and task outcomes.
+- [x] Global Workspace salience competition and controlled logical broadcast.
+- [x] Performance self-model with measured capability rates, uncertainty and task outcomes.
 - [ ] Prediction-error tracking and predictive world model.
 - [ ] Temporal and provenance-aware semantic/procedural retrieval beyond lexical Jaccard.
 
@@ -47,13 +50,14 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 - [x] Logical 99-role registry and deterministic routing.
 - [ ] Bounded async task queue, cancellation and retries.
-- [ ] Actual model calls for separate Explorer, Analyst and Verifier contexts.
+- [ ] Actual model calls for separate Explorer, Analyst and Verifier contexts (the current research primary agent is one agent with restricted web tools, not a three-worker council).
 - [ ] Isolated context, token accounting, disagreement preservation and worker telemetry.
 - [ ] Benchmark a small worker pool before scaling.
 
 ## Stage 4 — Independent experiments and continual learning
 
-- [ ] Reproducible experiment runner with preregistered hypotheses, controls and result manifests.
+- [x] Reproducible experiment runner with preregistered hypotheses, randomized baseline/candidate model assignment, bounded sample manifests and Fisher exact analysis.
+- [ ] Execute a real experiment to collect the required minimum samples and report its result.
 - [ ] Independent datasets and held-out evaluation.
 - [ ] Novelty checks against literature and prior memory.
 - [ ] Statistical tests with multiple-comparison correction.
@@ -64,6 +68,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 - [ ] Candidate generation in an isolated temporary workspace.
 - [ ] Immutable rollback snapshot and manifest.
+- [ ] Docker/network-isolated candidate validation workflow that uses no repository secrets.
 - [ ] Format/build/regression/security/held-out evaluation.
 - [ ] Candidate scorecard with measured baseline comparison.
 - [ ] Explicit human approval before any promotion; no autonomous push to main.
