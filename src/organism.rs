@@ -492,6 +492,66 @@ pub fn report() -> Result<(), String> {
     Ok(())
 }
 
+/// Assemble the health value from already-performed load checks.
+/// `healthy` is true only when every persisted component loaded.
+pub fn build_health(
+    state_cycles: Option<u64>,
+    memory_records: Option<usize>,
+    self_model_cycles: Option<u64>,
+    prediction_samples: Option<usize>,
+    workspace_present: Option<bool>,
+) -> serde_json::Value {
+    let checks = serde_json::json!({
+        "state": state_cycles.is_some(),
+        "semantic_memory": memory_records.is_some(),
+        "self_model": self_model_cycles.is_some(),
+        "prediction_ledger": prediction_samples.is_some(),
+        "global_workspace": workspace_present.is_some(),
+    });
+    let healthy = checks
+        .as_object()
+        .map(|map| map.values().all(|value| value.as_bool().unwrap_or(false)))
+        .unwrap_or(false);
+    serde_json::json!({
+        "generated_at_unix": now(),
+        "healthy": healthy,
+        "checks": checks,
+        "state_cycles": state_cycles,
+        "memory_records": memory_records,
+        "self_model_cycles": self_model_cycles,
+        "prediction_samples": prediction_samples,
+        "workspace_decision_present": workspace_present,
+        "note": "Load/health indicators only; a healthy result proves files parse, not that model output is correct or conscious.",
+    })
+}
+
+/// Print load/health status for persisted organism components. Read-only:
+/// corrupt components are reported as failed checks instead of aborting
+/// the whole report, and the command exits non-zero when unhealthy.
+pub fn health() -> Result<(), String> {
+    let state = OrganismState::load();
+    let memory = SemanticMemory::load_recovering(KNOWLEDGE_PATH, KNOWLEDGE_BAK_PATH);
+    let self_model = PerformanceSelfModel::load_recovering(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH);
+    let predictions = crate::prediction::load(PREDICTION_PATH);
+    let workspace = global_workspace::latest(WORKSPACE_PATH);
+    let value = build_health(
+        state.as_ref().ok().map(|state| state.cycles),
+        memory.as_ref().ok().map(|memory| memory.len()),
+        self_model.as_ref().ok().map(|model| model.summary().cycles),
+        predictions.as_ref().ok().map(|records| records.len()),
+        workspace.as_ref().ok().map(|latest| latest.is_some()),
+    );
+    println!(
+        "Organism health: {}",
+        serde_json::to_string(&value).unwrap_or_default()
+    );
+    if value["healthy"].as_bool().unwrap_or(false) {
+        Ok(())
+    } else {
+        Err("one or more organism components failed health checks".into())
+    }
+}
+
 pub fn reflect() -> Result<(), String> {
     let mut state = OrganismState::load()?;
     let goal = state
@@ -989,5 +1049,18 @@ mod tests {
             .any(|q| q.as_str().unwrap_or_default().contains("orbits")));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn health_value_requires_every_component() {
+        let healthy = build_health(Some(3), Some(10), Some(3), Some(2), Some(true));
+        assert_eq!(healthy["healthy"], true);
+        assert_eq!(healthy["checks"]["state"], true);
+        let degraded = build_health(Some(3), None, Some(3), Some(2), Some(false));
+        assert_eq!(degraded["healthy"], false);
+        assert_eq!(degraded["checks"]["semantic_memory"], false);
+        // A present-but-empty workspace is still a successful load.
+        let empty_workspace = build_health(Some(0), Some(0), Some(0), Some(0), Some(false));
+        assert_eq!(empty_workspace["healthy"], true);
     }
 }

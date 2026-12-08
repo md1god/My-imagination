@@ -87,7 +87,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [ ] Run the candidate workflow against an actual candidate SHA and verify the artifact bundle.
 - [ ] Candidate generation and a structured promotion mechanism; automatic promotion/push to main remains disabled.
 - [ ] SFT/LoRA/DPO training runner with licensed dataset, held-out evaluation, checkpoint rollback and resource budget.
-- [ ] Managed scheduler with graceful shutdown, health checks, bounded resource budgets and monitoring.
+- [ ] Managed scheduler with graceful shutdown, health checks, bounded resource budgets and monitoring. (Read-only health reporting implemented as `organism health`: state, semantic memory, self-model, prediction ledger, and workspace load checks with a non-zero exit when unhealthy. A long-running managed scheduler/daemon remains unimplemented; GitHub-hosted runs stay ephemeral.)
 - [ ] Human approval for publishing, messaging, deletion, purchases, deployment and permission changes.
 
 ## Stage 6 — Multimodal and consciousness-related functional research

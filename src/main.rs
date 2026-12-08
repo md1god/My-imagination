@@ -42,6 +42,7 @@ Commands:
   organism status        Show persistent organism state
   organism reflect       Review saved episodes and state
   organism report        Generate evidence-linked report from semantic memory
+  organism health        Report load/health status of persisted components
   organism bench         Measure functional indicators (broadcast, ablation, recall, calibration)
   organism cycle         Run one web research cycle
   organism run [N]       Run 1..5 bounded research/reflection cycles
@@ -127,6 +128,7 @@ fn main() {
             "status" => organism::status(),
             "reflect" => organism::reflect(),
             "report" => organism::report(),
+            "health" => organism::health(),
             "bench" => functional_benchmark::run().map(|bench| {
                 println!(
                     "Functional benchmark: broadcast_reach={} selected={} salience={:.3} compete_ms={} ablation_changed={} recall_hit={:?} neg_recall_hit={:?} empty_goal={}@{:.3} prediction_samples={} brier={:?} skill={:?}",
