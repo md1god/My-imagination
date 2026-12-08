@@ -269,7 +269,7 @@ mod tests {
         fs::write(
             &path,
             concat!(
-                "{\"cycle\":2,\"predicted\":0.5,\"outcome\":true,\"history_len\":0}\\n",
+                "{\"cycle\":2,\"predicted\":0.5,\"outcome\":true,\"history_len\":0}\n",
                 "{\"cycle\":2,\"predicted\":0.5,\"outcome\":false,\"history_len\":1}\\n"
             ),
         )
@@ -278,7 +278,7 @@ mod tests {
         fs::write(
             &path,
             concat!(
-                "{\"cycle\":3,\"predicted\":0.5,\"outcome\":true,\"history_len\":0}\\n",
+                "{\"cycle\":3,\"predicted\":0.5,\"outcome\":true,\"history_len\":0}\n",
                 "{\"cycle\":1,\"predicted\":0.5,\"outcome\":false,\"history_len\":1}\\n"
             ),
         )
