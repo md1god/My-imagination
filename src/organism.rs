@@ -203,9 +203,9 @@ impl OrganismState {
 /// Stable identity of an episode for duplicate detection. The timestamp is
 /// deliberately excluded: re-running the same cycle with the same content
 /// must not append a second copy (this bounds log growth across scheduled runs).
-fn episode_key(kind: &str, goal: &str, observation: &str, queries: &[String]) -> String {
+fn episode_key(cycle: u64, kind: &str, goal: &str, observation: &str, queries: &[String]) -> String {
     format!(
-        "{kind}\u{1f}{goal}\u{1f}{observation}\u{1f}{}",
+        "{cycle}\u{1f}{kind}\u{1f}{goal}\u{1f}{observation}\u{1f}{}",
         queries.join("\u{1f}")
     )
 }
@@ -230,7 +230,8 @@ fn contains_episode(path: &Path, key: &str) -> bool {
                     .collect()
             })
             .unwrap_or_default();
-        episode_key(kind, goal, observation, &queries) == key
+        let cycle = value["cycle"].as_u64().unwrap_or_default();
+        episode_key(cycle, kind, goal, observation, &queries) == key
     })
 }
 
@@ -240,6 +241,7 @@ fn contains_episode(path: &Path, key: &str) -> bool {
 pub fn append_episode(episode: &Episode) -> Result<(), String> {
     fs::create_dir_all(ROOT).map_err(|e| e.to_string())?;
     let key = episode_key(
+        episode.cycle,
         &episode.kind,
         &episode.goal,
         &episode.observation,
@@ -707,6 +709,7 @@ mod tests {
         .unwrap();
 
         let same_key = episode_key(
+            episode.cycle,
             &episode.kind,
             &episode.goal,
             &episode.observation,
@@ -714,7 +717,18 @@ mod tests {
         );
         assert!(contains_episode(&path, &same_key));
 
+        // A later cycle with identical content is still a new episode.
+        let next_cycle_key = episode_key(
+            episode.cycle + 1,
+            &episode.kind,
+            &episode.goal,
+            &episode.observation,
+            &episode.queries,
+        );
+        assert!(!contains_episode(&path, &next_cycle_key));
+
         let different_key = episode_key(
+            episode.cycle,
             &episode.kind,
             &episode.goal,
             "different observation",
