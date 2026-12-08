@@ -211,3 +211,8 @@ The independent worker runtime accepts a response as operationally successful on
 ## Fairness in the resumable worker queue
 
 The agent ledger is read into two goal-scoped sets: attempted IDs and successful IDs. Scheduling first filters successful IDs, then sorts unattempted agents ahead of previously attempted failures, preserving ID order within each class. Thus batches advance through all 99 agents even when early calls fail; after every agent has been attempted, failed/cancelled entries can be retried. This is queue fairness, not evidence of 99 simultaneously running models.
+
+
+## Latest CI validation
+
+Rust CI #206 passed `cargo fmt --all --check`, locked dependency checking, and `cargo test --locked` after the strict worker response contract and fair resumable queue changes. The suite reported 109 passed and 0 failed. The run was against code commit `cb77a4890f5508c5b2765840b9e10410a2bd5354`; subsequent commits only updated documentation.
