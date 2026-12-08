@@ -290,8 +290,14 @@ mod tests {
     fn bounded_context_windows_around_quote_and_requires_match() {
         let page = "alpha beta gamma QUOTE HERE delta epsilon zeta";
         let ctx = bounded_context(page, "QUOTE HERE", 10).expect("quote present");
-        assert!(ctx.contains("QUOTE HERE"));
+        // bounded_context returns normalized lowercase text.
+        assert!(normalize_quote(&ctx).contains("quote here"));
         assert!(ctx.chars().count() <= 10 + "QUOTE HERE".chars().count() + 10);
+        // Matching is case-insensitive because page text is normalized first.
+        assert_eq!(
+            bounded_context(page, "quote here", 10),
+            bounded_context(page, "QUOTE HERE", 10)
+        );
         assert!(bounded_context(page, "absent text entirely", 10).is_none());
         let arabic = bounded_context("نص عربي طويل قبل الاقتباس وبعده نص آخر", "الاقتباس", 5)
             .expect("arabic quote present");

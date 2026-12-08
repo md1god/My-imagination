@@ -239,3 +239,8 @@ CycleMetrics contains floating-point confidence/probability values and therefore
 
 
 The per-cycle self-model record stores post-evidence outcome confidence separately from the pre-cycle quotation-success probability. The former describes the assessed research result; the latter is scored against the observed quote-acceptance outcome in the prediction ledger.
+
+
+### Normalized context contract
+
+`source::bounded_context` returns a normalized (whitespace-collapsed, lowercase) character window around the matched quotation. Consumers must compare normalized text rather than the original input casing; the semantic verifier independently rechecks that the normalized context contains the complete core quotation before including it in a prompt.

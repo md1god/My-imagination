@@ -272,3 +272,9 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 
 - [x] Restore the required post-evidence confidence field in the CycleMetrics initializer after wiring pre-cycle prediction and Brier scoring.
 - [ ] Confirm Rust CI passes with the prediction ledger integrated into the organism cycle and status command.
+
+
+## Bounded-context regression test — 2026-12-08
+
+- [x] Correct the test to respect the helper's documented normalized lowercase output and add an explicit case-insensitive equivalence assertion.
+- [ ] Re-run formatting and all locked tests; do not mark bounded-context integration complete until the CI run is green.

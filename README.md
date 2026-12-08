@@ -321,3 +321,8 @@ Removed the invalid Eq derive from CycleMetrics after adding an f64 confidence f
 ### Prediction-ledger CI repair
 
 The cycle telemetry initializer now includes the report's post-evidence confidence field required by CycleMetrics. This confidence remains distinct from the pre-cycle forecast recorded in predictions.jsonl and is not used as the forecast input.
+
+
+### CI correction — normalized page-context assertion
+
+The bounded-context helper intentionally normalizes whitespace and case before slicing. Its regression test now asserts against the normalized lowercase context and checks that uppercase/lowercase quote inputs produce the same bounded window. This corrects a test expectation mismatch without weakening the completeness check.
