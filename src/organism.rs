@@ -21,6 +21,7 @@ const KNOWLEDGE_PATH: &str = "organism/knowledge.jsonl";
 const KNOWLEDGE_BAK_PATH: &str = "organism/knowledge.jsonl.bak";
 const WORKSPACE_PATH: &str = "organism/workspace.jsonl";
 const SELF_MODEL_PATH: &str = "organism/self_model.json";
+const PREDICTION_PATH: &str = "organism/predictions.jsonl";
 const SELF_MODEL_BAK_PATH: &str = "organism/self_model.json.bak";
 const MAX_CYCLES_PER_RUN: usize = 5;
 const CORE_SKILLS: &str = include_str!("../skills/CORE_SKILLS.md");
@@ -319,6 +320,16 @@ pub fn status() -> Result<(), String> {
         Ok(model) => print_self_model_summary(model.summary()),
         Err(error) => println!("self-model: تعذر التحميل ({error})"),
     }
+    match crate::prediction::load(PREDICTION_PATH) {
+        Ok(records) => match crate::prediction::summarize(&records) {
+            Some(score) => println!(
+                "Prediction error (cloud cycles): n={} brier={:.3} (constant-0.5 baseline {:.2}) skill={:+.3}؛ مؤشر معايرة تشغيلي لمتنبئ بسيط وليس دليلًا على وعي.",
+                score.samples, score.brier, score.baseline_brier, score.skill
+            ),
+            None => println!("Prediction error: لا توجد دورات سحابية مسجلة بعد"),
+        },
+        Err(error) => println!("Prediction error: تعذر التحميل ({error})"),
+    }
     if let Ok(Some(workspace)) = global_workspace::latest(WORKSPACE_PATH) {
         println!(
             "Global Workspace: {} (salience {:.3})؛ broadcast councils {:?}",
@@ -352,10 +363,6 @@ fn print_self_model_summary(summary: &CapabilitySummary) {
         summary.input_tokens,
         summary.output_tokens,
         summary.classified_tool_errors.values().sum::<u64>()
-    );
-    println!(
-        "Calibration (prediction error vs accepted quotations): cycles={} mean_error={:?} total_error={:.3}",
-        summary.calibration_cycles, summary.mean_calibration_error, summary.calibration_error_total
     );
 }
 
@@ -428,6 +435,16 @@ pub fn cycle() -> Result<(), String> {
     let mut self_model =
         PerformanceSelfModel::load_recovering(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH)?;
 
+    // Forecast the measurable outcome of this cycle from recorded history
+    // before any provider call; scored only if the cycle really uses the cloud.
+    let quote_history: Vec<bool> = self_model
+        .recent
+        .iter()
+        .filter(|item| item.used_cloud)
+        .map(|item| item.accepted_quotes > 0)
+        .collect();
+    let predicted_quote_probability = crate::prediction::predict(&quote_history);
+
     // Cloud is used only when credentials exist AND the budget allows it.
     // Invalid configuration (e.g. unknown provider) still fails loudly.
     let budget = RunBudget::from_env();
@@ -482,7 +499,6 @@ pub fn cycle() -> Result<(), String> {
         input_tokens: report.input_tokens.unwrap_or_default(),
         output_tokens: report.output_tokens.unwrap_or_default(),
         outcome: report.outcome.label().to_string(),
-        confidence: report.confidence,
         experiment_id: experiment_assignment
             .as_ref()
             .map(|assignment| assignment.id.clone())
@@ -499,8 +515,23 @@ pub fn cycle() -> Result<(), String> {
     if let Some(assignment) = &experiment_assignment {
         crate::experiment::record_cycle(assignment, &cycle_metrics)?;
     }
+    let scored_outcome = cycle_metrics.accepted_quotes > 0;
     self_model.record_cycle(cycle_metrics)?;
     self_model.save_atomic(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH)?;
+    if report.used_cloud {
+        // Telemetry must never abort a cycle after the self-model was saved.
+        if let Err(error) = crate::prediction::append(
+            PREDICTION_PATH,
+            &crate::prediction::PredictionRecord {
+                cycle: next_cycle,
+                predicted: predicted_quote_probability,
+                outcome: scored_outcome,
+                history_len: quote_history.len() as u32,
+            },
+        ) {
+            eprintln!("warning: prediction ledger not updated: {error}");
+        }
+    }
 
     state.cycles = next_cycle;
     // Do not increase the legacy curiosity field without a behavioral measure.

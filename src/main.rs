@@ -13,6 +13,7 @@ mod global_workspace;
 mod identity;
 mod memory;
 mod organism;
+mod prediction;
 mod scheduler;
 mod seed;
 mod self_model;
@@ -56,7 +57,7 @@ Commands:
   help                   Show this help
 
 Examples:
-  cargo run -- plan "ط§ط¨ط­ط« ط¹ظ† طھظپط³ظٹط± ظ‚ط§ط¨ظ„ ظ„ظ„ط§ط®طھط¨ط§ط±"
+  cargo run -- plan "ابحث عن تفسير قابل للاختبار"
   cargo run -- organism status
   cargo run -- organism run 3
 
@@ -98,7 +99,7 @@ fn main() {
         "plan" => {
             let goal = args.iter().skip(2).cloned().collect::<Vec<_>>().join(" ");
             if goal.trim().is_empty() {
-                Err("ط§ظƒطھط¨ ط§ظ„ظ‡ط¯ظپ ط¨ط¹ط¯ plan.".into())
+                Err("اكتب الهدف بعد plan.".into())
             } else {
                 engine::create_plan(&goal)
             }
@@ -106,7 +107,7 @@ fn main() {
         "seed" => {
             if let Some(n) = args.get(2) {
                 if n.parse::<u64>().is_err() {
-                    Err("ط¹ط¯ط¯ ط§ظ„ط¯ظˆط±ط§طھ ط؛ظٹط± طµط§ظ„ط­.".into())
+                    Err("عدد الدورات غير صالح.".into())
                 } else {
                     env::set_var("CYCLES", n);
                     run_seed()
@@ -126,7 +127,7 @@ fn main() {
                     .unwrap_or(1);
                 organism::run(n)
             }
-            other => Err(format!("ط£ظ…ط± organism ط؛ظٹط± ظ…ط¹ط±ظˆظپ: {other}")),
+            other => Err(format!("أمر organism غير معروف: {other}")),
         },
         "agents" => match args.get(2).map(String::as_str) {
             Some("run") => {
@@ -174,7 +175,7 @@ fn main() {
                 let values = args.get(3..8).unwrap_or_default();
                 let hypothesis = args.iter().skip(8).cloned().collect::<Vec<_>>().join(" ");
                 if values.len() != 5 || hypothesis.trim().is_empty() {
-                    Err("ط§ظ„ط§ط³طھط®ط¯ط§ظ…: experiment preregister <id> <metric> <higher|lower> <baseline-free-model> <candidate-free-model> <hypothesis>".into())
+                    Err("الاستخدام: experiment preregister <id> <metric> <higher|lower> <baseline-free-model> <candidate-free-model> <hypothesis>".into())
                 } else {
                     match (
                         experiment::ExperimentMetric::parse(&values[1]),
@@ -198,7 +199,7 @@ fn main() {
             }
             Some("analyze") => match args.get(3) {
                 Some(id) => experiment::analyze(id).map(|result| experiment::print_result(&result)),
-                None => Err("ط§ظ„ط§ط³طھط®ط¯ط§ظ…: experiment analyze <id>".into()),
+                None => Err("الاستخدام: experiment analyze <id>".into()),
             },
             Some("analyze-family") => match args.get(3) {
                 Some(list) => {
@@ -215,7 +216,7 @@ fn main() {
                 }
                 None => Err("usage: experiment analyze-family <id1,id2,...>".into()),
             },
-            _ => Err("ط£ظ…ط± experiment ط؛ظٹط± ظ…ط¹ط±ظˆظپ. ط§ظ„ط§ط³طھط®ط¯ط§ظ…: experiment preregister|analyze ...".into()),
+            _ => Err("أمر experiment غير معروف. الاستخدام: experiment preregister|analyze ...".into()),
         },
         "evolve" => match args.get(2).map(String::as_str) {
             Some("assess") => {
@@ -223,7 +224,7 @@ fn main() {
                 let candidate = args.get(4);
                 match (baseline, candidate) {
                     (Some(b), Some(c)) => evolution::run_assess(b, c),
-                    _ => Err("ط§ظ„ط§ط³طھط®ط¯ط§ظ…: evolve assess <baseline.json> <candidate.json>".into()),
+                    _ => Err("الاستخدام: evolve assess <baseline.json> <candidate.json>".into()),
                 }
             }
             Some("assess-discovery") => {
@@ -232,7 +233,7 @@ fn main() {
                 match (baseline, candidate) {
                     (Some(b), Some(c)) => evolution::run_assess_discovery(b, c),
                     _ => Err(
-                        "ط§ظ„ط§ط³طھط®ط¯ط§ظ…: evolve assess-discovery <baseline.json> <candidate.json>"
+                        "الاستخدام: evolve assess-discovery <baseline.json> <candidate.json>"
                             .into(),
                     ),
                 }
@@ -288,11 +289,11 @@ fn main() {
         }
         other => {
             help();
-            Err(format!("ط£ظ…ط± ط؛ظٹط± ظ…ط¹ط±ظˆظپ: {other}"))
+            Err(format!("أمر غير معروف: {other}"))
         }
     };
     if let Err(e) = result {
-        eprintln!("ط®ط·ط£: {e}");
+        eprintln!("خطأ: {e}");
         process::exit(1);
     }
 }
@@ -304,7 +305,7 @@ fn run_seed() -> Result<(), String> {
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(3);
     for i in 0..cycles {
-        println!("--- ط¯ظˆط±ط© ط§ظ„ط¨ط­ط« {} ---", i + 1);
+        println!("--- دورة البحث {} ---", i + 1);
         seed.cycle();
     }
     Ok(())
