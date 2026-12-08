@@ -422,10 +422,13 @@ impl ModelGateway {
         let openrouter_free: HashSet<String> = if self.config.openrouter_api_key.is_empty() {
             HashSet::new()
         } else {
-            self.openrouter_free_models()
-                .unwrap_or_default()
-                .into_iter()
-                .collect()
+            match self.openrouter_free_models() {
+                Ok(models) => models.into_iter().collect(),
+                Err(error) => {
+                    eprintln!("openrouter-free-catalogue-error {}", error.message);
+                    HashSet::new()
+                }
+            }
         };
         let mut free_models: Vec<String> = cli_models
             .into_iter()
@@ -443,18 +446,7 @@ impl ModelGateway {
                 }
             })
             .collect();
-        free_models.sort_by_key(|model| {
-            if model.starts_with("openrouter/") {
-                0
-            } else {
-                1
-            }
-        });
-
-        if self.config.model != "auto-free" {
-            let wanted = self.config.model.trim();
-            free_models.retain(|model| model == wanted);
-        }
+        free_models = prioritize_free_models(free_models, &self.config.model);
         let Some(model) = free_models.first() else {
             return Err(RequestError {
                 message: "لم يعرض OpenCode نموذجًا مجانيًا مؤكد السعر من OpenRouter أو OpenCode؛ رُفض اختيار نموذج مدفوع."
@@ -629,7 +621,7 @@ impl ModelGateway {
             })
             .collect();
         candidates.sort_by(|a, b| b.0.cmp(&a.0));
-        Ok(candidates.into_iter().take(4).map(|(_, id)| id).collect())
+        Ok(candidates.into_iter().map(|(_, id)| id).collect())
     }
 
     fn request_openrouter_free(&self, prompt: &str) -> Result<GatewayResponse, RequestError> {
@@ -639,7 +631,7 @@ impl ModelGateway {
                 retryable: false,
             });
         }
-        let models = self.openrouter_free_models()?;
+        let models: Vec<String> = self.openrouter_free_models()?.into_iter().take(4).collect();
         if models.is_empty() {
             return Err(RequestError {
                 message: "لم يعرض OpenRouter أي نموذج :free بسعر إدخال وإخراج يساوي صفرًا؛ لم يُطلب نموذج مدفوع.".into(),
@@ -805,6 +797,24 @@ fn opencode_config_content() -> String {
         }
     })
     .to_string()
+}
+
+fn prioritize_free_models(mut models: Vec<String>, requested: &str) -> Vec<String> {
+    models.sort_by_key(|model| {
+        if model.starts_with("openrouter/") {
+            0
+        } else {
+            1
+        }
+    });
+    if requested != "auto-free" {
+        models.retain(|model| model == requested.trim());
+    } else {
+        // Keep automatic fallback bounded, but never truncate an explicit,
+        // catalogue-verified model override before matching it.
+        models.truncate(4);
+    }
+    models
 }
 
 fn zero_price(value: Option<&Value>) -> bool {
@@ -1149,6 +1159,36 @@ mod tests {
         assert_eq!(config.max_tokens, 8192);
         assert_eq!(config.timeout_secs, 15);
         assert_eq!(config.max_retries, 2);
+    }
+
+    #[test]
+    fn explicit_free_model_is_not_lost_to_the_automatic_four_model_cap() {
+        let models = vec![
+            "openrouter/a:free".to_string(),
+            "openrouter/b:free".to_string(),
+            "openrouter/c:free".to_string(),
+            "openrouter/d:free".to_string(),
+            "openrouter/gemma:free".to_string(),
+        ];
+        assert_eq!(
+            prioritize_free_models(models, "openrouter/gemma:free"),
+            vec!["openrouter/gemma:free".to_string()]
+        );
+    }
+
+    #[test]
+    fn automatic_free_model_fallback_remains_bounded_to_four() {
+        let models = vec![
+            "opencode/a-free".to_string(),
+            "openrouter/a:free".to_string(),
+            "openrouter/b:free".to_string(),
+            "openrouter/c:free".to_string(),
+            "openrouter/d:free".to_string(),
+            "openrouter/e:free".to_string(),
+        ];
+        let selected = prioritize_free_models(models, "auto-free");
+        assert_eq!(selected.len(), 4);
+        assert!(selected.iter().all(|model| model.starts_with("openrouter/")));
     }
 
     #[test]
