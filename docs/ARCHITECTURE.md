@@ -206,3 +206,8 @@ Rust CI #191 passed both formatting and locked tests (108 passed, 0 failed). The
 ## Worker response contract
 
 The independent worker runtime accepts a response as operationally successful only if it parses as a JSON object with non-empty string fields `claim`, `risk`, and `next_action`, plus an `evidence_needed` array of non-empty strings. The validator rejects nulls, empty strings, non-array evidence, and non-string evidence entries. This is schema validation, not semantic truth verification. The automation workflow independently validates each successful ledger record, its model/provider identity, and uniqueness of agent IDs within the batch.
+
+
+## Fairness in the resumable worker queue
+
+The agent ledger is read into two goal-scoped sets: attempted IDs and successful IDs. Scheduling first filters successful IDs, then sorts unattempted agents ahead of previously attempted failures, preserving ID order within each class. Thus batches advance through all 99 agents even when early calls fail; after every agent has been attempted, failed/cancelled entries can be retried. This is queue fairness, not evidence of 99 simultaneously running models.
