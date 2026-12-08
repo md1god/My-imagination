@@ -139,3 +139,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 - [ ] Build a preregistered consciousness-indicator benchmark across multiple theories; measure broadcast reach/latency, recurrent-processing ablations, metacognitive calibration, memory integration, and self-model prediction accuracy. Report indicators only, never proof of subjective experience.
 - [ ] Include theory-adversarial tests and negative controls; account for the 2025 COGITATE results challenging key predictions of both GNWT and IIT (https://www.nature.com/articles/s41586-025-08888-1).
+
+
+- [x] Add one bounded extraction-only recovery call for malformed primary JSON, using only already-fetched page text and the same strict provenance validator; no new web searches or fetches are permitted in the fallback.
+- [ ] Verify fallback recovery produces parsed exact quotations and that two independent verifiers can assess them before any state persistence.
