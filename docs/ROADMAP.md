@@ -73,7 +73,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [ ] Novelty checks against literature and prior memory. (Lexical novelty against prior memory is implemented and recorded in each discovery rationale via `SemanticMemory::novelty`; literature-level novelty remains unimplemented.)
 - [x] Statistical tests with multiple-comparison correction (`experiment analyze-family` applies Bonferroni alpha across the declared family and records the corrected alpha per result).
 - [ ] Evidence-linked research reports and correction dataset with provenance. (Evidence-linked report generation is implemented: `organism report` writes derived counts by kind/status and a sourced-record index to `organism/research_report.json`. A curated correction dataset remains unimplemented.)
-- [ ] Skill proposals and version registry; external feedback required.
+- [ ] Skill proposals and version registry; external feedback required. (Append-only proposal registry implemented: `evolve skill-propose`/`skill-list` record versioned, never-applied proposals in `organism/skill_proposals.jsonl`. External feedback collection and any adoption remain human-gated and unimplemented.)
 
 ## Stage 5 — Safe self-improvement and continuous operation
 

@@ -20,6 +20,7 @@ mod seed;
 mod self_model;
 mod semantic_memory;
 mod semantic_verifier;
+mod skill_registry;
 mod source;
 mod task;
 mod tools;
@@ -51,6 +52,8 @@ Commands:
   evolve candidate-check <candidate-dir> <artifact-dir>
                          Run isolated offline checks and rollback the candidate on failure
   evolve candidate-generate <goal> <output-dir>
+  evolve skill-propose <name> <summary...> Record an unapplied skill proposal (human approval required)
+  evolve skill-list        List recorded skill proposals
                          Generate an untrusted proposal outside the checkout (never applies it)
   experiment preregister <id> <metric> <direction> <baseline-free-model> <candidate-free-model> <hypothesis>
                          Register a randomized, read-only model comparison
@@ -334,8 +337,42 @@ fn main() {
                     _ => Err("usage: evolve candidate-generate <goal> <output-dir>".into()),
                 }
             }
+            Some("skill-propose") => {
+                let name = args.get(3);
+                let summary = args.iter().skip(4).cloned().collect::<Vec<_>>().join(" ");
+                match name {
+                    Some(name) if !summary.trim().is_empty() => {
+                        skill_registry::propose(name, &summary).map(|proposal| {
+                            println!(
+                                "skill-proposal id={} version={} status={} applied={} log={}",
+                                proposal.id,
+                                proposal.version,
+                                proposal.status,
+                                proposal.applied,
+                                skill_registry::DEFAULT_PATH
+                            );
+                        })
+                    }
+                    _ => Err("usage: evolve skill-propose <name> <summary>".into()),
+                }
+            }
+            Some("skill-list") => skill_registry::list().map(|proposals| {
+                if proposals.is_empty() {
+                    println!("skill-proposals: none");
+                }
+                for proposal in &proposals {
+                    println!(
+                        "{} v{} [{} applied={}] {}",
+                        proposal.id,
+                        proposal.version,
+                        proposal.status,
+                        proposal.applied,
+                        proposal.summary
+                    );
+                }
+            }),
             _ => Err(
-                "أمر evolve غير معروف. الاستخدام: evolve assess|assess-discovery|candidate-check|candidate-generate ..."
+                "أمر evolve غير معروف. الاستخدام: evolve assess|assess-discovery|candidate-check|candidate-generate|skill-propose|skill-list ..."
                     .into(),
             ),
         },

@@ -29,6 +29,7 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | semantic_memory | Append-only JSONL knowledge, provenance-aware lexical retrieval with an explicit scoring contract (`3*claim + rest + 1 if sourced`, ties by `updated_at` desc; sourced bonus is provenance presence, not reliability), contradiction links, recovery, and lexical novelty-vs-prior-memory distance (informational; not a literature novelty check) |
 | evolution | Quality scorecards; no source-code promotion |
 | candidate_sandbox | Untrusted proposal generation outside checkout, disposable candidate snapshot, offline format/test gates, automatic restore on failure; never promotes to main |
+| skill_registry | Append-only, versioned skill proposals (`applied=false` always); records review data only and never creates/modifies skill files |
 | semantic_verifier | Multi-model entailment/contradiction ledger, publisher independence and conservative status |
 | global_workspace | Goal/question/claim/contradiction salience competition and logical council broadcast |
 | functional_benchmark | Offline aggregation of functional indicators (broadcast reach/latency, memory-input ablation effect, open-question recall, Brier calibration) into `organism/functional_benchmark.json`; indicators only, never consciousness evidence |
