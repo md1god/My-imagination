@@ -279,3 +279,8 @@ Each model judgment now records the exact verified source URL it assessed. A `su
 - The exact duplicate-offline fallback was not exercised in run #38; run #36 did produce the duplicate marker but failed earlier due to a Python indentation error. The corrected workflow has passed the ordinary offline path; a dedicated exact-duplicate regression test remains open.
 - The push-only smoke-test trigger was removed. The companion workflow is back to scheduled and manual-dispatch triggers.
 - No successful 99-worker batch or model-weight update is claimed by these runs.
+
+
+## Worker-output validation hardening — 2026-12-08
+
+The LLM worker JSON gate now validates field types and content, not just key presence: `claim`, `risk`, and `next_action` must be non-empty strings; `evidence_needed` must be an array containing only non-empty strings. Regression cases cover empty strings, nulls, and non-string evidence items. A syntactically valid JSON object with malformed field values is no longer counted as a successful worker run. This checks output structure only; it does not verify factual claims or source provenance.
