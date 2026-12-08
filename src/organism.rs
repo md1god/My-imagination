@@ -456,7 +456,7 @@ pub fn cycle() -> Result<(), String> {
         state.total_tokens_used = state.total_tokens_used.saturating_add(spent);
     }
 
-    self_model.record_cycle(CycleMetrics {
+    let cycle_metrics = CycleMetrics {
         cycle: next_cycle,
         used_cloud: report.used_cloud,
         search_attempts: report.search_attempts,
@@ -482,7 +482,11 @@ pub fn cycle() -> Result<(), String> {
             .as_ref()
             .and_then(|assignment| assignment.model_override.clone())
             .unwrap_or_default(),
-    })?;
+    };
+    if let Some(assignment) = &experiment_assignment {
+        crate::experiment::record_cycle(assignment, &cycle_metrics)?;
+    }
+    self_model.record_cycle(cycle_metrics)?;
     self_model.save_atomic(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH)?;
 
     state.cycles = next_cycle;

@@ -5,7 +5,7 @@
 //! using a two-sided Fisher exact test. It never modifies source code or model
 //! weights. Small samples are reported as inconclusive.
 
-use crate::self_model::{CycleMetrics, PerformanceSelfModel};
+use crate::self_model::CycleMetrics;
 use rand::random;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -15,10 +15,9 @@ use std::{
 };
 
 const ROOT: &str = "organism/experiments";
-const SELF_MODEL_PATH: &str = "organism/self_model.json";
-const SELF_MODEL_BAK_PATH: &str = "organism/self_model.json.bak";
 const DEFAULT_ALPHA: f64 = 0.05;
 const MIN_SAMPLES_PER_GROUP: u32 = 5;
+const MAX_EXPERIMENT_CYCLES: usize = 2_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -198,12 +197,99 @@ pub fn assignment_from_env() -> Result<Option<ExperimentAssignment>, String> {
     }))
 }
 
+fn cycle_log_path(id: &str) -> Result<PathBuf, String> {
+    validate_id(id)?;
+    Ok(Path::new(ROOT).join(format!("{id}-cycles.jsonl")))
+}
+
+pub fn record_cycle(
+    assignment: &ExperimentAssignment,
+    metrics: &CycleMetrics,
+) -> Result<(), String> {
+    validate_id(&assignment.id)?;
+    if !metrics.used_cloud {
+        return Err("لا تُسجل الدورة غير السحابية كعينة تجربة.".into());
+    }
+    if metrics.experiment_id != assignment.id
+        || metrics.experiment_group != assignment.group
+        || metrics.model_id != assignment.model_override.as_deref().unwrap_or_default()
+    {
+        return Err("تعيين التجربة لا يطابق بيانات الدورة؛ رُفض تسجيل العينة.".into());
+    }
+    let spec = read_spec(&assignment.id)?;
+    let expected_model = match assignment.group.as_str() {
+        "baseline" => &spec.baseline_model,
+        "candidate" => &spec.candidate_model,
+        _ => return Err("مجموعة تجربة غير معروفة.".into()),
+    };
+    if metrics.model_id != *expected_model {
+        return Err("النموذج الفعلي لا يطابق مجموعة التجربة المسجلة.".into());
+    }
+
+    fs::create_dir_all(ROOT).map_err(|error| error.to_string())?;
+    let path = cycle_log_path(&assignment.id)?;
+    if path.exists() {
+        let raw = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        let mut count = 0usize;
+        for line in raw.lines().filter(|line| !line.trim().is_empty()) {
+            count += 1;
+            let previous: CycleMetrics =
+                serde_json::from_str(line).map_err(|error| error.to_string())?;
+            if previous.cycle == metrics.cycle {
+                return Err(format!(
+                    "cycle {} is already recorded for experiment {}",
+                    metrics.cycle, assignment.id
+                ));
+            }
+        }
+        if count >= MAX_EXPERIMENT_CYCLES {
+            return Err(format!(
+                "experiment {} reached its {}-cycle safety cap",
+                assignment.id, MAX_EXPERIMENT_CYCLES
+            ));
+        }
+    }
+
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|error| error.to_string())?;
+    serde_json::to_writer(&mut file, metrics).map_err(|error| error.to_string())?;
+    file.write_all(b"\n").map_err(|error| error.to_string())?;
+    file.sync_all().map_err(|error| error.to_string())
+}
+
+fn read_cycle_log(id: &str) -> Result<Vec<CycleMetrics>, String> {
+    let path = cycle_log_path(id)?;
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let mut cycles = Vec::new();
+    for (index, line) in raw.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if cycles.len() >= MAX_EXPERIMENT_CYCLES {
+            return Err(format!("experiment cycle log exceeds safety cap of {MAX_EXPERIMENT_CYCLES}"));
+        }
+        let cycle: CycleMetrics = serde_json::from_str(line)
+            .map_err(|error| format!("invalid experiment cycle at line {}: {error}", index + 1))?;
+        if cycle.experiment_id != id {
+            return Err(format!("experiment id mismatch at line {}", index + 1));
+        }
+        cycles.push(cycle);
+    }
+    Ok(cycles)
+}
+
 pub fn analyze(id: &str) -> Result<ExperimentResult, String> {
     validate_id(id)?;
     let spec = read_spec(id)?;
-    let model = PerformanceSelfModel::load_recovering(SELF_MODEL_PATH, SELF_MODEL_BAK_PATH)?;
-    let baseline = collect_group(&model.recent, &spec, "baseline", &spec.baseline_model);
-    let candidate = collect_group(&model.recent, &spec, "candidate", &spec.candidate_model);
+    let cycles = read_cycle_log(id)?;
+    let baseline = collect_group(&cycles, &spec, "baseline", &spec.baseline_model);
+    let candidate = collect_group(&cycles, &spec, "candidate", &spec.candidate_model);
     let effect = match (baseline.success_rate, candidate.success_rate) {
         (Some(base), Some(treatment)) => Some(treatment - base),
         _ => None,
@@ -427,6 +513,56 @@ mod tests {
         assert!((0.0..=1.0).contains(&p));
         assert!((p - reverse).abs() < 1e-10);
         assert!(p < 0.05);
+    }
+
+    #[test]
+    fn experiment_cycle_ledger_roundtrips_and_rejects_duplicate_cycles() {
+        let id = format!("test_{}", std::process::id());
+        let _ = fs::remove_file(spec_path(&id).unwrap());
+        let _ = fs::remove_file(cycle_log_path(&id).unwrap());
+        let _ = fs::remove_file(results_path(&id).unwrap());
+
+        let _spec = preregister(
+            &id,
+            "Candidate improves successful web searches",
+            ExperimentMetric::SearchResults,
+            ExpectedDirection::Higher,
+            "openrouter/vendor/base:free",
+            "openrouter/vendor/candidate:free",
+        )
+        .unwrap();
+        let assignment = ExperimentAssignment {
+            id: id.clone(),
+            group: "baseline".into(),
+            model_override: Some("openrouter/vendor/base:free".into()),
+        };
+        let metrics = CycleMetrics {
+            cycle: 9,
+            used_cloud: true,
+            search_attempts: 1,
+            completed_search_calls: 1,
+            search_results: 2,
+            fetch_attempts: 0,
+            completed_fetch_calls: 0,
+            fetched_pages: 0,
+            accepted_quotes: 0,
+            tool_errors: vec![],
+            input_tokens: 100,
+            output_tokens: 20,
+            outcome: "unverified".into(),
+            experiment_id: id.clone(),
+            experiment_group: "baseline".into(),
+            model_id: "openrouter/vendor/base:free".into(),
+        };
+        record_cycle(&assignment, &metrics).unwrap();
+        assert!(record_cycle(&assignment, &metrics).is_err());
+        let recorded = read_cycle_log(&id).unwrap();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0], metrics);
+
+        let _ = fs::remove_file(spec_path(&id).unwrap());
+        let _ = fs::remove_file(cycle_log_path(&id).unwrap());
+        let _ = fs::remove_file(results_path(&id).unwrap());
     }
 
     #[test]
