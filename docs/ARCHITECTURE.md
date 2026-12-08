@@ -191,3 +191,8 @@ My-imagination Rust CI run #168 passed `cargo fmt --check` and `cargo test --loc
 ## Cross-repository automation validation — 2026-12-08
 
 The companion `MD-automation` research workflow previously rejected a valid repeated offline-discovery cycle: Rust intentionally deduplicates identical episode content, while the workflow validator required a newly appended episode with the current cycle number. The workflow now captures the CLI log and allows this exact deduplication path only when the explicit Rust deduplication message is present, the command exit status is zero, the persisted cycle counter advances exactly once, a prior offline-discovery episode exists, and no experiment is being validated. The normal evidence and secret gates remain unchanged. Post-change Actions verification is pending; no new live model-worker success is claimed by this workflow repair.
+
+
+## Source-bound semantic judgments — 2026-12-08
+
+Semantic judgments now retain their source URL. Aggregation computes the intersection of source URLs entailed by each model and grants the internal `supported` label only when at least two distinct models entail the same two or more verified sources from at least two independent publishers. Disagreement remains visible; the gate still cannot upgrade the discovery outcome. The implementation deliberately remains limited: each verifier currently receives a bounded quotation and locator, not the full normalized source page and surrounding context. Full-context, paragraph-aware claim verification and live two-model evidence remain future validation work.
