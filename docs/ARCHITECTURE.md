@@ -157,3 +157,8 @@ The system may measure functional indicators inspired by multiple theories (glob
 ## Bounded extraction-only recovery
 
 If the primary research response is not parseable JSON but at least one page was fetched, the cycle may make one additional extraction-only model call. Its prompt contains only the question/claim, returned search-result URLs, and up to two already-fetched page texts (bounded to 5,000 characters each). It explicitly forbids new sources and requires verbatim quotations. The response then passes through the same HTTPS/search-result/fetched-page/exact-quote validator. This recovery call is not a semantic verifier and cannot independently establish entailment. `MD1_MAX_CALLS_PER_CYCLE` is set to two for this bounded path.
+
+
+## Free-provider quota exhaustion and workflow behavior
+
+Run #30 received OpenRouter HTTP 429 `free-models-per-day`, with `X-RateLimit-Limit=50`, `Remaining=0`, and reset at 2026-12-09 00:00 UTC. No model inference completed and no new research evidence was persisted. The automation workflow now captures a non-zero organism exit status and still invokes the state validator. Only a fully valid `offline-discovery` state may be committed; incomplete or malformed state still fails validation. This avoids noisy Actions failures without misrepresenting a provider outage as research success.
