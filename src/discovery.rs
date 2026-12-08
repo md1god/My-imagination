@@ -1293,6 +1293,7 @@ mod tests {
             verified_source_count: 2,
             independent_publisher_count: 2,
             distinct_model_count: 2,
+            entailing_model_count: 2,
             entailment_count: 0,
             contradiction_count: 0,
             unclear_count: 0,
