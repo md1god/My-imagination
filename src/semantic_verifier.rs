@@ -101,15 +101,21 @@ pub fn verify_claim(
     }
     let model_source_sets: Vec<(&String, &BTreeSet<String>)> =
         entailing_sources_by_model.iter().collect();
+    // Count every model that participates in at least one qualifying
+    // cross-model pair. Preserve the union of qualifying shared sources for
+    // audit, rather than stopping at the first pair encountered.
     let mut common_entailing_sources = BTreeSet::new();
-    let mut independently_confirming_model_count = 0usize;
-    'model_pairs: for left in 0..model_source_sets.len() {
+    let mut independently_confirming_models = BTreeSet::new();
+    for left in 0..model_source_sets.len() {
         for right in (left + 1)..model_source_sets.len() {
             let common: BTreeSet<String> = model_source_sets[left]
                 .1
                 .intersection(model_source_sets[right].1)
                 .cloned()
                 .collect();
+            if common.len() < 2 {
+                continue;
+            }
             let common_records: Vec<SourceRecord> = verified
                 .iter()
                 .filter(|source| {
@@ -118,13 +124,14 @@ pub fn verify_claim(
                 })
                 .cloned()
                 .collect();
-            if common.len() >= 2 && independent_publishers(&common_records) >= 2 {
-                common_entailing_sources = common;
-                independently_confirming_model_count = 2;
-                break 'model_pairs;
+            if independent_publishers(&common_records) >= 2 {
+                independently_confirming_models.insert(model_source_sets[left].0.clone());
+                independently_confirming_models.insert(model_source_sets[right].0.clone());
+                common_entailing_sources.extend(common);
             }
         }
     }
+    let independently_confirming_model_count = independently_confirming_models.len();
     let common_entailing_source_count = common_entailing_sources.len();
     let common_entailing_publishers = if common_entailing_sources.is_empty() {
         0
@@ -270,6 +277,29 @@ mod tests {
         assert_eq!(result.distinct_model_count, 2);
         assert_eq!(result.entailing_model_count, 2);
         assert_eq!(result.independently_confirming_model_count, 2);
+        assert_eq!(result.common_entailing_source_count, 2);
+    }
+
+    #[test]
+    fn counts_all_models_participating_in_independent_confirmation() {
+        let result = verify_claim(
+            "claim",
+            &[source(SOURCE_A), source(SOURCE_B)],
+            vec![
+                judgment("model-a", JudgmentLabel::Entails, SOURCE_A),
+                judgment("model-a", JudgmentLabel::Entails, SOURCE_B),
+                judgment("model-b", JudgmentLabel::Entails, SOURCE_A),
+                judgment("model-b", JudgmentLabel::Entails, SOURCE_B),
+                judgment("model-c", JudgmentLabel::Entails, SOURCE_A),
+                judgment("model-c", JudgmentLabel::Entails, SOURCE_B),
+                // This model only agrees on one source and must not count.
+                judgment("model-d", JudgmentLabel::Entails, SOURCE_A),
+            ],
+        );
+        assert_eq!(result.status, "supported");
+        assert_eq!(result.distinct_model_count, 4);
+        assert_eq!(result.entailing_model_count, 4);
+        assert_eq!(result.independently_confirming_model_count, 3);
         assert_eq!(result.common_entailing_source_count, 2);
     }
 

@@ -297,3 +297,11 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 - [x] Pin `url` to `2.5.4`, remove the unused direct `idna 1.0.0` dependency, and confirm the locked tree now resolves only `idna 1.1.0` through `url`.
 - [x] Run `cargo fmt --all --check` and `cargo test --locked`: 130 tests passed, 0 failed.
 - [ ] Verify GitHub Actions for the dependency change and revisit alert #1 after GitHub rescans the pushed lockfile; do not claim the alert closed before it is observed closed.
+
+
+## Multi-model confirmation count — 2026-12-08
+
+- [x] Count all distinct models participating in qualifying cross-model confirmation pairs instead of hard-coding the count to two.
+- [x] Preserve the union of qualifying shared source URLs and exclude models that agree on only one source.
+- [x] Add a regression test with three qualifying models and one non-qualifying model.
+- [ ] Evaluate provider/model identity stability in a live run; the local aggregation test does not establish provider independence.

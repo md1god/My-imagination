@@ -257,3 +257,8 @@ After rebasing on concurrent semantic-memory retrieval changes, local gates pass
 ## URL parser dependency security update — 2026-12-08
 
 The open moderate GitHub advisory is on `My-imagination`, not `MD-automation`: `url 2.5.0` pulled vulnerable `idna 0.5.0` transitively for the runtime URL parser. The project now pins `url 2.5.4`, which resolves `idna 1.1.0`, and removes an unused direct `idna 1.0.0` pin. `cargo tree --locked -i idna` confirms the affected `0.5.0` release is absent. The local formatting and locked test gates passed; the Dependabot alert itself remained open pending GitHub's post-push rescan.
+
+
+### Multi-model confirmation aggregation
+
+For every pair of distinct model identities, the semantic verifier intersects the verified source URLs each model entailed. A pair qualifies only with at least two shared verified URLs whose records span at least two URL-host publisher identities. The result counts the union of models participating in any qualifying pair and unions those pairs' shared source URLs. It no longer stops at the first qualifying pair or hard-codes the confirming-model count to two. This does not imply all counted models agree with one another on every source; the per-model judgments remain available for audit.

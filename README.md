@@ -339,3 +339,8 @@ Daily-quota provider errors are now converted to `budget_exhausted` records with
 ## Dependabot advisory triage — 2026-12-08
 
 The authenticated GitHub Security page showed no open or closed Dependabot alerts in `md1god/MD-automation`. The moderate alert reported by GitHub is instead alert #1 in `md1god/My-imagination`: `idna` below 1.0.0 is present transitively through the exact `url = 2.5.0` pin in `Cargo.lock`. GitHub's remediation advises `url` 2.5.4 or later for the transitive path. The manifest now pins `url = 2.5.4` and removes an unused direct `idna = 1.0.0` dependency; the lockfile resolves only `idna 1.1.0` through `url 2.5.4`. The complete locked Rust suite still passes (130 tests). The alert was open when reviewed; GitHub must rescan the pushed lockfile before its alert status can be called resolved.
+
+
+### Semantic-verification counting correction
+
+The verifier now counts every distinct model that participates in at least one qualifying cross-model pair that independently entails the same two or more verified sources from distinct URL-host publishers. It unions the qualifying shared source URLs for audit and does not stop after the first successful pair. Models that agree on only one source do not enter the confirming-model count. This count describes participation in qualifying pairs, not unanimous agreement among all models.
