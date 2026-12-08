@@ -234,5 +234,8 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 - [x] Derive publisher identity from canonical verified URL hosts; ignore model/search-supplied publisher labels.
 - [x] Add regression tests preventing same-host publisher-label spoofing and preserving distinct-host counting.
-- [ ] Run `cargo fmt --all --check` and `cargo test --locked` on this commit and verify GitHub Actions.
+- [x] Verify source-independence hardening on GitHub Actions #216: `cargo fmt --all --check` passed and `cargo test --locked` passed (111 passed, 0 failed).
 - [ ] Improve publisher ownership resolution (registrable domains, syndication, shared ownership) before treating host diversity as strong editorial independence evidence.
+
+
+The earlier notification burst (#202–#205 and companion run #37) was traced to rustfmt mismatches during rapid source commits. The formatting was corrected and later CI runs #206 and #216 passed; run #216 includes the publisher-independence regression tests.
