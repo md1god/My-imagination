@@ -69,11 +69,14 @@ fn validate(record: &PredictionRecord) -> Result<(), String> {
 pub fn append<P: AsRef<Path>>(path: P, record: &PredictionRecord) -> Result<(), String> {
     validate(record)?;
     let path = path.as_ref();
-    if load(path)?.iter().any(|item| item.cycle == record.cycle) {
-        return Err(format!(
-            "cycle {} already has a scored prediction",
-            record.cycle
-        ));
+    let existing = load(path)?;
+    if let Some(last) = existing.last() {
+        if record.cycle <= last.cycle {
+            return Err(format!(
+                "prediction cycles must be appended in strictly increasing order (last {}, received {})",
+                last.cycle, record.cycle
+            ));
+        }
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -112,6 +115,16 @@ pub fn load<P: AsRef<Path>>(path: P) -> Result<Vec<PredictionRecord>, String> {
             .map_err(|error| format!("prediction ledger line {}: {error}", index + 1))?;
         validate(&record)
             .map_err(|error| format!("prediction ledger line {}: {error}", index + 1))?;
+        if let Some(previous) = records.last() {
+            if record.cycle <= previous.cycle {
+                return Err(format!(
+                    "prediction ledger line {}: cycle {} is not greater than previous cycle {}",
+                    index + 1,
+                    record.cycle,
+                    previous.cycle
+                ));
+            }
+        }
         records.push(record);
     }
     Ok(records)
@@ -243,9 +256,34 @@ mod tests {
         append(&path, &record(1, 0.5, true)).unwrap();
         append(&path, &record(2, 0.67, false)).unwrap();
         assert!(append(&path, &record(2, 0.1, true)).is_err());
+        assert!(append(&path, &record(1, 0.1, true)).is_err());
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded[1], record(2, 0.67, false));
+    }
+
+    #[test]
+    fn loader_rejects_duplicate_and_out_of_order_cycles() {
+        let path = temp_path("cycle-order");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            concat!(
+                "{\"cycle\":2,\"predicted\":0.5,\"outcome\":true,\"history_len\":0}\\n",
+                "{\"cycle\":2,\"predicted\":0.5,\"outcome\":false,\"history_len\":1}\\n"
+            ),
+        )
+        .unwrap();
+        assert!(load(&path).unwrap_err().contains("not greater"));
+        fs::write(
+            &path,
+            concat!(
+                "{\"cycle\":3,\"predicted\":0.5,\"outcome\":true,\"history_len\":0}\\n",
+                "{\"cycle\":1,\"predicted\":0.5,\"outcome\":false,\"history_len\":1}\\n"
+            ),
+        )
+        .unwrap();
+        assert!(load(&path).unwrap_err().contains("not greater"));
     }
 
     #[test]
