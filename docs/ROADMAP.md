@@ -110,3 +110,6 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 - [x] Add bounded two-model semantic verification through `MD1_VERIFIER_MODELS` (up to two distinct free model IDs × two verified quotations each); preserve single-model compatibility without treating it as independent consensus.
 - [ ] Configure two currently available zero-price verifier models in the automation workflow and demonstrate a live cycle with accepted, independently published evidence.
+
+
+- [x] Tighten the semantic support gate so two distinct models must each affirm (`Entails`); a second model returning only `Unclear` cannot count as an affirmative independent vote. Regression coverage added.
