@@ -80,16 +80,27 @@ pub fn verify_claim(
         .collect();
     let mut entailing_sources_by_model: std::collections::BTreeMap<String, BTreeSet<String>> =
         std::collections::BTreeMap::new();
-    for judgment in judgments.iter().filter(|j| j.label == JudgmentLabel::Entails) {
+    for judgment in judgments
+        .iter()
+        .filter(|j| j.label == JudgmentLabel::Entails)
+    {
         let model = judgment.model.trim().to_ascii_lowercase();
-        let Some(url) = judgment.source_url.as_deref().and_then(crate::source::canonical_url) else {
+        let Some(url) = judgment
+            .source_url
+            .as_deref()
+            .and_then(crate::source::canonical_url)
+        else {
             continue;
         };
         if !model.is_empty() && verified_urls.contains(&url) {
-            entailing_sources_by_model.entry(model).or_default().insert(url);
+            entailing_sources_by_model
+                .entry(model)
+                .or_default()
+                .insert(url);
         }
     }
-    let model_source_sets: Vec<(&String, &BTreeSet<String>)> = entailing_sources_by_model.iter().collect();
+    let model_source_sets: Vec<(&String, &BTreeSet<String>)> =
+        entailing_sources_by_model.iter().collect();
     let mut common_entailing_sources = BTreeSet::new();
     let mut independently_confirming_model_count = 0usize;
     'model_pairs: for left in 0..model_source_sets.len() {
