@@ -345,8 +345,12 @@ struct EvidenceFilterStats {
 impl EvidenceFilterStats {
     fn add(&mut self, other: &Self) {
         self.candidates = self.candidates.saturating_add(other.candidates);
-        self.invalid_https_url = self.invalid_https_url.saturating_add(other.invalid_https_url);
-        self.not_in_search_results = self.not_in_search_results.saturating_add(other.not_in_search_results);
+        self.invalid_https_url = self
+            .invalid_https_url
+            .saturating_add(other.invalid_https_url);
+        self.not_in_search_results = self
+            .not_in_search_results
+            .saturating_add(other.not_in_search_results);
         self.page_not_fetched = self.page_not_fetched.saturating_add(other.page_not_fetched);
         self.quote_too_short = self.quote_too_short.saturating_add(other.quote_too_short);
         self.quote_mismatch = self.quote_mismatch.saturating_add(other.quote_mismatch);
@@ -400,9 +404,10 @@ fn retain_search_result_evidence_with_stats(
             stats.not_in_search_results = stats.not_in_search_results.saturating_add(1);
             continue;
         }
-        let Some(page) = fetched_pages.iter().find(|page| {
-            canonical_https_url(&page.url).as_deref() == Some(canonical.as_str())
-        }) else {
+        let Some(page) = fetched_pages
+            .iter()
+            .find(|page| canonical_https_url(&page.url).as_deref() == Some(canonical.as_str()))
+        else {
             stats.page_not_fetched = stats.page_not_fetched.saturating_add(1);
             continue;
         };
@@ -421,10 +426,9 @@ fn retain_search_result_evidence_with_stats(
         item.locator = canonical;
         if !page.title.trim().is_empty() {
             item.source = page.title.trim().to_string();
-        } else if let Some(result) = search_results
-            .iter()
-            .find(|result| canonical_https_url(&result.url).as_deref() == Some(item.locator.as_str()))
-        {
+        } else if let Some(result) = search_results.iter().find(|result| {
+            canonical_https_url(&result.url).as_deref() == Some(item.locator.as_str())
+        }) {
             if !result.title.trim().is_empty() {
                 item.source = result.title.trim().to_string();
             }
@@ -538,7 +542,10 @@ pub fn explore(
                     );
                     evidence_filter_stats.add(&support_stats);
                     evidence_filter_stats.add(&counter_stats);
-                    eprintln!("evidence-filter-total {}", evidence_filter_stats.diagnostic());
+                    eprintln!(
+                        "evidence-filter-total {}",
+                        evidence_filter_stats.diagnostic()
+                    );
                     let alternatives = parse_string_list(&parsed["alternative_explanations"]);
                     let questions = parse_string_list(&parsed["open_questions"]);
                     // A provider name alone is not proof that web search ran.
@@ -781,11 +788,18 @@ mod tests {
         let fetched = vec![WebFetchResult {
             title: "Search page".into(),
             url: search_url.into(),
-            text: "This page contains an exact quotation that is long enough to be retained.".into(),
+            text: "This page contains an exact quotation that is long enough to be retained."
+                .into(),
         }];
         let searched = vec![
-            WebSearchResult { title: "Search page".into(), url: search_url.into() },
-            WebSearchResult { title: "Not fetched".into(), url: not_fetched.into() },
+            WebSearchResult {
+                title: "Search page".into(),
+                url: search_url.into(),
+            },
+            WebSearchResult {
+                title: "Not fetched".into(),
+                url: not_fetched.into(),
+            },
         ];
         let quote = "This page contains an exact quotation that is long enough to be retained.";
         let items = vec![
@@ -820,7 +834,8 @@ mod tests {
             Evidence {
                 source: "mismatch".into(),
                 locator: search_url.into(),
-                excerpt_or_note: "This is a plausible but fabricated quotation not in the page.".into(),
+                excerpt_or_note: "This is a plausible but fabricated quotation not in the page."
+                    .into(),
                 supports_claim: true,
                 independently_verified: false,
             },
