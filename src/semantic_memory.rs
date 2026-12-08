@@ -438,6 +438,21 @@ impl SemanticMemory {
     /// *presence* only; it is not a reliability judgment and a URL match
     /// never makes a source trustworthy. This is not semantic entailment.
     pub fn relevant(&self, query: &str, limit: usize) -> Vec<&KnowledgeRecord> {
+        self.relevant_as_of(query, limit, None)
+    }
+
+    /// Temporal variant of [`SemanticMemory::relevant`]: only records whose
+    /// `updated_at <= as_of_unix` are eligible (the latest version of each
+    /// record as stored; this is an as-of filter over current versions, not
+    /// a historical snapshot reconstruction). Scoring and ordering follow
+    /// the same contract as `relevant`. Pass `None` via `relevant` for the
+    /// unfiltered current view.
+    pub fn relevant_as_of(
+        &self,
+        query: &str,
+        limit: usize,
+        as_of_unix: Option<u64>,
+    ) -> Vec<&KnowledgeRecord> {
         let query_tokens = token_set(query);
         if query_tokens.is_empty() {
             return Vec::new();
@@ -445,6 +460,7 @@ impl SemanticMemory {
         let mut scored: Vec<(&KnowledgeRecord, usize)> = self
             .records
             .values()
+            .filter(|record| as_of_unix.map_or(true, |as_of| record.updated_at <= as_of))
             .map(|record| {
                 let claim_tokens = token_set(&record.claim);
                 let rest_tokens = token_set(&format!(
@@ -958,6 +974,34 @@ mod tests {
             "newest must win the tie: {:?}",
             hits[0].claim
         );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn relevant_as_of_excludes_records_newer_than_the_cutoff() {
+        let path = temp_path("rank-asof");
+        let mut memory = SemanticMemory::load(&path).unwrap();
+        memory
+            .upsert(
+                KnowledgeDraft::new(KnowledgeKind::Fact, "probes orbit alpha"),
+                100,
+            )
+            .unwrap();
+        memory
+            .upsert(
+                KnowledgeDraft::new(KnowledgeKind::Fact, "probes orbit gamma"),
+                200,
+            )
+            .unwrap();
+
+        let both = memory.relevant("probes orbit", 5);
+        assert_eq!(both.len(), 2);
+        let as_of_150 = memory.relevant_as_of("probes orbit", 5, Some(150));
+        assert_eq!(as_of_150.len(), 1);
+        assert!(as_of_150[0].claim.contains("alpha"));
+        assert!(memory
+            .relevant_as_of("probes orbit", 5, Some(99))
+            .is_empty());
         cleanup(&path);
     }
 }

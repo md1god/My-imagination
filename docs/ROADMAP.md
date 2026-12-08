@@ -52,7 +52,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Global Workspace salience competition and controlled logical broadcast.
 - [x] Performance self-model with measured capability rates, uncertainty and task outcomes.
 - [x] Pre-cycle quotation-success forecast ledger with Laplace smoothing, observed outcomes, Brier score and constant-0.5 baseline comparison (`organism/predictions.jsonl`). A predictive world model remains unimplemented.
-- [ ] Temporal and provenance-aware semantic/procedural retrieval beyond lexical Jaccard.
+- [ ] Temporal and provenance-aware semantic/procedural retrieval beyond lexical Jaccard. (Temporal as-of filtering over current record versions is implemented via `relevant_as_of` with ranking tests; historical snapshot reconstruction and embedding-based semantic retrieval remain unimplemented.)
 
 ## Stage 3 — Real multi-agent runtime
 
