@@ -54,10 +54,7 @@ fn prompt_for(agent: &Agent, goal: &str) -> String {
     )
 }
 
-fn agent_progress(
-    path: &Path,
-    goal: &str,
-) -> Result<(HashSet<u16>, HashSet<u16>), String> {
+fn agent_progress(path: &Path, goal: &str) -> Result<(HashSet<u16>, HashSet<u16>), String> {
     if !path.exists() {
         return Ok((HashSet::new(), HashSet::new()));
     }
@@ -377,12 +374,7 @@ pub fn run_agents_with_token(
     let total_registered_agents = all.len();
     let out_path = Path::new("organism/agent_runs.jsonl");
     let (completed_before, attempted_before) = agent_progress(out_path, goal)?;
-    let agents = select_pending_agents(
-        all,
-        &completed_before,
-        &attempted_before,
-        max_agents,
-    );
+    let agents = select_pending_agents(all, &completed_before, &attempted_before, max_agents);
     let scheduled_agents = agents.len();
     let brain = if scheduled_agents > 0 {
         Arc::new(Brain::try_new_with_model_override(model_override)?)
