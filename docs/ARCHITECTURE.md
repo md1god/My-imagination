@@ -99,6 +99,7 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 - The manual Isolated Evolution Candidate Check workflow accepts a full candidate commit SHA, snapshots current main as a rollback artifact, snapshots the candidate and diff, runs rustfmt and dependency fetch before executing candidate code, then runs baseline and candidate build/tests inside a version-pinned Docker container with network disabled, read-only source, dropped capabilities, no secrets/token, and a separate writable target directory. It uploads scorecards and review artifacts only; it has contents:read and no promotion/push step.
 - The workflow does not generate candidates, modify main, create branches/PRs, or approve a candidate. A human must inspect the diff, scorecards and rollback snapshot and make any adoption decision manually. The workflow has not yet been run against a real candidate SHA.
 - The CLI `agents run` path propagates provider initialization and execution errors through the command result; it does not use an unchecked `?` in `main`, so locked CI compilation covers this operational path.
+- Manual automation run `48027680155` executed and validated a batch of 20 ledger records (0 `ok`, 8 provider errors, 12 cancelled); the free provider's daily quota was exhausted. Its successful workflow conclusion means offline state/ledger validation and persistence succeeded, not that the agents produced model results.
 
 ## Functional limitations
 

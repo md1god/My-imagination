@@ -226,7 +226,8 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 - [x] Inspect run #39 and identify why the 20-worker execution step was skipped on manual dispatch: the optional `run_agents` input was absent/empty.
 - [x] Change both worker execution and ledger-validation conditions to default enabled; only an explicit `run_agents=false` skips the batch.
-- [ ] Verify the corrected workflow with a manual dispatch and inspect the actual worker ledger; a successful research-cycle job alone does not prove worker execution.
+- [x] Verify manual dispatch run `48027680155`: 20 unique agent records were generated and independently validated; statuses were 0 `ok`, 8 provider errors, and 12 cancelled. The workflow completed state validation and persistence.
+- [x] Confirm quota exhaustion is reported as a blocker, not successful agent execution; the cycle was `offline-discovery` and claimed no external evidence.
 - [ ] Wait for OpenRouter free quota availability before expecting LLM worker successes; run #39 received HTTP 429 and completed only an evidence-free offline cycle.
 
 
@@ -236,7 +237,8 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Add a regression test for recall by `earthobservatory.nasa` source provenance.
 - [x] Document that this is lexical source-aware recall, not semantic entailment, embeddings, or proof of memory understanding.
 - [x] Run `cargo fmt --all --check` and `cargo test --locked` after rebasing onto upstream main: formatting passed and 112 tests passed, 0 failed.
-- [x] Verify GitHub Rust CI run #217 succeeded for the pushed code (`5c9c23671805af015c597f751536967b0de2f5b2`).
+- [x] Verify GitHub Rust CI run #218 succeeded for the pushed code (`5c9c23671805af015c597f751536967b0de2f5b2`).
+- [x] Verify final documentation commit `02aab9ffcbd7f965c5219a810aecba945c5c3146` on Rust CI run #219.
 - [ ] Add temporal/provenance quality weighting only after an explicit scoring contract and ranking tests; do not treat a URL token match as evidence that its source is reliable.
 - [ ] Evaluate multilingual and adversarial retrieval on a held-out dataset before describing retrieval quality as validated.
 
