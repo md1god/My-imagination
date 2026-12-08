@@ -122,3 +122,6 @@ The `supported` decision now additionally requires at least two distinct, non-em
 ## Multi-model verifier execution
 
 `MD1_VERIFIER_MODELS` accepts a comma-separated list of up to two distinct model IDs. The discovery cycle normalizes/deduplicates the list and queries up to two provenance-verified source quotations per configured verifier model. The gateway's free-catalogue and zero-input/output-price checks still apply to each model override; there is no paid fallback. The legacy `MD1_VERIFIER_MODEL` remains a single-model compatibility path. Without two distinct verifier IDs, semantic verification remains insufficient for the `supported` label. This bounded path can consume up to four verifier calls per cycle and remains subject to provider quotas and the daily token budget.
+
+
+The support invariant is stricter than merely seeing two model IDs: at least two distinct models must each issue an `Entails` judgment. `entailing_model_count` is serialized with a backward-compatible default and drives the `supported` gate and confidence discount. A model that returns only `Unclear` cannot be used to launder repeated affirmative judgments from another model into independent support.
