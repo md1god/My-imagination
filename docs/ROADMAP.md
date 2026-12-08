@@ -131,3 +131,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Harden evidence parsing against common model JSON field aliases without weakening URL/page/quote provenance checks; add regression coverage and non-content diagnostics.
 - [ ] Validate the next live cycle produces at least one candidate quote, passes exact-page matching, and persists only after the full state validator succeeds.
 - [ ] Implement a resumable 99-worker queue with a per-provider request budget; batch across days rather than exceeding free-tier limits or silently falling back to paid models.
+
+
+- [x] Replace fragile first-brace/last-brace parsing with schema-aware JSON candidate extraction; tolerate explanatory preambles and Markdown fences while retaining strict quote provenance.
+- [ ] Verify the next live cycle yields parsed evidence candidates, exact quote matches, two distinct affirmative verifier judgments, and a fully validated persistent-state commit.
