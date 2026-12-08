@@ -113,3 +113,12 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 
 - [x] Tighten the semantic support gate so two distinct models must each affirm (`Entails`); a second model returning only `Unclear` cannot count as an affirmative independent vote. Regression coverage added.
+
+
+## Live evidence status — 2026-12-08
+
+- [x] Confirm the scheduled automation can execute a real cloud web-search/web-fetch cycle using a free model.
+- [x] Preserve the fail-closed state validator: run #21 had 30 search results and two fetched pages but zero quotation candidates, so persistence was rejected.
+- [x] Pin the next research attempt to a currently listed zero-price, tool-capable model (`openrouter/google/gemma-4-31b-it:free`) while retaining live price validation and two free verifier models.
+- [ ] Demonstrate a new cycle with at least one exact, source-backed quotation accepted by the provenance filter and successfully persisted.
+- [ ] Demonstrate two distinct verifier models each returning `Entails` for eligible source quotations; configuration alone is not execution evidence.
