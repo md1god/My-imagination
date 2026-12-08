@@ -147,3 +147,8 @@ OpenRouter documents its free variants as rate-limited (typically 50 requests/da
 ## Structured response recovery
 
 Run #27 successfully invoked the free OpenRouter research model and completed web-search/web-fetch, but the 2,835-character response could not be parsed by the former first-brace/last-brace JSON extractor. No quotation candidates were accepted and the persistence validator correctly blocked the write. `extract_json_object` now scans candidate object starts with a JSON deserializer, prefers an object containing the discovery schema, and tolerates preambles/Markdown fences without relaxing evidence provenance. The evidence-array selector also prefers a non-empty alias over an empty primary array. Regression tests cover malformed preambles, braces inside strings, fenced JSON, and alias precedence.
+
+
+## Consciousness-indicator research boundary
+
+The system may measure functional indicators inspired by multiple theories (global information broadcast, recurrent processing, metacognitive calibration, persistent self-model, and memory integration), but must not label them proof of phenomenal consciousness. Use preregistered predictions, ablation tests (disable broadcast/recurrent/self-monitoring components), adversarial alternative explanations, and independent replication. The 2025 COGITATE adversarial collaboration found results aligning with some IIT/GNWT predictions while challenging key predictions of both, underscoring that a Global Workspace implementation is not itself evidence of consciousness (Nature, https://www.nature.com/articles/s41586-025-08888-1). See also Butlin's 2025 review of AI consciousness indicators (https://doi.org/10.1016/j.tics.2025.10.011).
