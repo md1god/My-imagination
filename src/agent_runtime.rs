@@ -278,6 +278,14 @@ fn cancelled_record(agent: &Agent, goal: &str, reason: &str) -> AgentRunRecord {
     }
 }
 
+fn cancellation_reason(cancel: &CancellationToken) -> &'static str {
+    if cancel.quota_exhausted() {
+        "cancelled after provider daily quota exhaustion"
+    } else {
+        "queue cancelled by timeout or caller"
+    }
+}
+
 #[derive(Clone)]
 pub struct CancellationToken {
     cancelled: Arc<AtomicBool>,
@@ -345,14 +353,25 @@ fn run_with_retry(
         );
         last = next;
     }
-    if last.status == "error" && daily_quota_error(&last.output) {
-        // All worker threads share this token. Once one request proves that
-        // the provider's daily free quota is exhausted, stop feeding the same
-        // unavailable provider and checkpoint the queued tasks as cancelled.
-        cancel.cancel_for_quota();
-    }
+    last = classify_quota_failure(last, cancel);
     last.duration_ms = started.elapsed().as_millis() as u64;
     last
+}
+
+fn classify_quota_failure(
+    mut record: AgentRunRecord,
+    cancel: &CancellationToken,
+) -> AgentRunRecord {
+    if record.status == "error" && daily_quota_error(&record.output) {
+        // Do not persist provider error payloads: they can contain unneeded
+        // metadata. The fixed note is enough to classify this non-retryable
+        // failure and to stop workers before they take more queued work.
+        cancel.cancel_for_quota();
+        record.status = "budget_exhausted".into();
+        record.output = "provider daily quota exhausted".into();
+        record.note = "provider daily quota exhausted; request not retried".into();
+    }
+    record
 }
 
 fn configured_parallelism(agent_count: usize) -> usize {
@@ -430,12 +449,7 @@ pub fn run_agents_with_token(
             let agent = queue.lock().ok().and_then(|mut tasks| tasks.pop_front());
             let Some(agent) = agent else { break };
             let record = if cancel.is_cancelled() {
-                let reason = if cancel.quota_exhausted() {
-                    "cancelled after provider daily quota exhaustion"
-                } else {
-                    "queue cancelled by timeout or caller"
-                };
-                cancelled_record(&agent, &goal, reason)
+                cancelled_record(&agent, &goal, cancellation_reason(&cancel))
             } else {
                 run_with_retry(brain.as_ref().as_ref(), &agent, &goal, &cancel)
             };
@@ -660,6 +674,44 @@ mod tests {
         token.cancel_for_quota();
         assert!(token.is_cancelled());
         assert!(token.quota_exhausted());
+    }
+
+    #[test]
+    fn daily_quota_failure_is_sanitized_and_counted_as_budget_exhausted() {
+        let agent = all_agents().into_iter().next().unwrap();
+        let mut record = base_record(&agent, "quota test");
+        record.status = "error".into();
+        record.output = "free-models-per-day; sensitive provider metadata".into();
+        let token = CancellationToken::with_timeout(Duration::from_secs(60));
+
+        let record = classify_quota_failure(record, &token);
+
+        assert_eq!(record.status, "budget_exhausted");
+        assert_eq!(record.output, "provider daily quota exhausted");
+        assert_eq!(
+            record.note,
+            "provider daily quota exhausted; request not retried"
+        );
+        assert!(!record.output.contains("sensitive"));
+        assert!(token.is_cancelled());
+        assert!(token.quota_exhausted());
+    }
+
+    #[test]
+    fn queued_quota_cancellation_is_recorded_without_an_attempt() {
+        let agent = all_agents().into_iter().next().unwrap();
+        let token = CancellationToken::with_timeout(Duration::from_secs(60));
+        token.cancel_for_quota();
+
+        let record = cancelled_record(&agent, "quota test", cancellation_reason(&token));
+
+        assert_eq!(record.status, "cancelled");
+        assert_eq!(
+            record.note,
+            "cancelled after provider daily quota exhaustion"
+        );
+        assert!(record.cancelled);
+        assert_eq!(record.attempts, 0);
     }
 
     #[test]

@@ -13,7 +13,7 @@
 - **بوابة أدلة (تحقق مصدر/نص)**: لا تقبل رابطًا من كلام النموذج وحده. يجب أن يأتي الرابط من حدث بحث مكتمل، وأن يأتي الاقتباس من نص صفحة جرى جلبها ويطابقه حرفيًا بعد تطبيع المسافات (24 حرفًا على الأقل). هذا يثبت provenance للاقتباس، وليس حقيقة الادعاء.
 - **فصل دعم الادعاء عن الاقتباس**: يسجل `verified_sources` و`independent_publishers` و`claim_supported_quotes`؛ دعم الادعاء الحالي مطابقة معجمية محافظة (heuristic) وليست استدلالًا دلاليًا كاملًا.
 - **تشغيل وكلاء فعلي محدود**: أمر `agents run [n] [goal]` يضع حتى 99 مهمة في طابور bounded ويشغلها عبر عمال متوازيين (الافتراضي 8، قابل للضبط بـ`MD1_MAX_PARALLEL_AGENTS`)، مع سياق prompt مستقل وسجل مرتب `organism/agent_runs.jsonl`. بدون مفاتيح يعمل offline. هذا مؤشر وظيفي فقط وليس وعيًا/تجربة شعورية. يسجل تشخيص الرفض أعداد الروابط غير الصالحة، والروابط غير الموجودة في نتائج البحث، والصفحات غير المجلوبة، والاقتباسات القصيرة أو غير المطابقة دون حفظ النص المرفوض.
-- **إلغاء وإعادة محاولة واعية بالموارد**: `MD1_AGENT_TIMEOUT_SECS` يوقف أخذ مهام جديدة عند انتهاء المهلة، و`CancellationToken` يسمح بإلغاء العامل بين الاستدعاءات. `MD1_AGENT_MAX_RETRIES` (0..2) يعيد فقط أخطاء timeout/429/5xx/النقل العابرة؛ لا يعيد أخطاء المصادقة أو الميزانية أو الإدخال، وتسجل كل محاولة وحالة `cancelled`.
+- **إلغاء وإعادة محاولة واعية بالموارد**: `MD1_AGENT_TIMEOUT_SECS` يوقف أخذ مهام جديدة عند انتهاء المهلة، و`CancellationToken` يسمح بإلغاء العامل بين الاستدعاءات. `MD1_AGENT_MAX_RETRIES` (0..2) يعيد فقط أخطاء timeout/429/5xx/النقل العابرة؛ لا يعيد أخطاء المصادقة أو الميزانية أو الإدخال. عند تمييز حصة يومية مستنفدة، يسجل العامل `budget_exhausted` برسالة ثابتة منقّحة، ويُلغى العمل المنتظر مع سبب واضح؛ لا يمكن إيقاف استدعاء مزود جارٍ قسرًا.
 - **اختبارات فشل موسعة**: تختبر الوحدة 429 و500/502 وtimeout وفشل النقل كأخطاء عابرة، وتختبر رفض إعادة المحاولة للمصادقة/الإدخال/الميزانية، وحدّ المحاولات والإلغاء.
 - **قياس زمن الوكلاء**: يسجل كل تشغيل `duration_ms`، ويسجل الملخص `elapsed_ms` و`agents_per_minute` ومتوسط/أقصى زمن وكيل. هذه قياسات تشغيلية للتجربة اللاحقة على الحصص، وليست benchmark حيًا بحد ذاتها.
 - **قياس أدوات الويب**: يسجل محاولات البحث والجلب والعمليات المكتملة والنتائج وأخطاء الأدوات المصنفة؛ محاولة فاشلة لا تصبح مصدرًا أو دليلًا.
@@ -311,7 +311,7 @@ Publisher diversity is now derived from each verified canonical HTTPS URL host, 
 
 ### Worker quota circuit breaker
 
-The bounded agent queue now stops scheduling new tasks as soon as a worker identifies an explicit provider daily-quota exhaustion (free-models-per-day, openrouter_free_tier_daily, or the configured daily token-budget marker). Already-running calls remain bounded by their provider timeout; queued tasks are checkpointed as cancelled with an explicit quota reason. This avoids spending the rest of the batch repeatedly calling a provider that has declared its daily allowance exhausted. Generic per-minute 429s remain distinct and are not classified as daily quota exhaustion.
+The bounded agent queue now stops scheduling new tasks as soon as a worker identifies an explicit provider daily-quota exhaustion (free-models-per-day, openrouter_free_tier_daily, or the configured daily token-budget marker). The triggering record is `budget_exhausted` and its raw provider error is replaced by a fixed safe message. Already-running calls remain bounded by their provider timeout; queued tasks are checkpointed as cancelled with an explicit quota reason. This avoids spending the rest of the batch repeatedly calling a provider that has declared its daily allowance exhausted. Generic per-minute 429s remain distinct and are not classified as daily quota exhaustion.
 
 
 ### CI repair — prediction metrics
@@ -327,3 +327,8 @@ The cycle telemetry initializer now includes the report's post-evidence confiden
 ### CI correction — normalized page-context assertion
 
 The bounded-context helper intentionally normalizes whitespace and case before slicing. Its regression test now asserts against the normalized lowercase context and checks that uppercase/lowercase quote inputs produce the same bounded window. This corrects a test expectation mismatch without weakening the completeness check.
+
+
+## Quota-breaker verification — 2026-12-08
+
+Daily-quota provider errors are now converted to `budget_exhausted` records with a fixed, sanitized message rather than retaining the provider payload. A shared cancellation signal prevents workers from taking further queued work cooperatively; already-running provider calls continue under their own timeout. Regression tests cover non-retry classification, sanitized budget status, quota cancellation notes, and zero attempts for queued cancellations. After integrating the concurrent semantic-memory changes, local verification passed `cargo fmt --all --check` and `cargo test --locked` (130 passed, 0 failed); the focused `semantic_memory` module has 12 tests, all passing. This is not a live quota replay and does not control retries hidden inside the OpenCode CLI.

@@ -231,7 +231,7 @@ The provenance layer derives publisher identity from the canonical HTTPS URL hos
 
 ## Worker quota circuit breaker
 
-The agent runtime shares a cancellation token across its bounded worker pool. A worker error containing an explicit daily free-tier quota marker trips a separate quota_exhausted flag and cancels the shared queue. Already-running provider calls finish under their own timeout; queued records are written as cancelled with the reason "cancelled after provider daily quota exhaustion". A generic HTTP 429 is not enough to trip this breaker because it may be a short-window rate limit. This is load shedding, not a claim that any cancelled agent completed its task.
+The agent runtime shares a cancellation token across its bounded worker pool. A worker error containing an explicit daily free-tier quota marker trips a separate quota_exhausted flag and cancels the shared queue. The triggering record becomes `budget_exhausted`; its raw provider payload is replaced with a fixed sanitized message and it is not retried. Already-running provider calls finish under their own timeout; queued records are written as cancelled with the reason "cancelled after provider daily quota exhaustion" and zero attempts. A generic HTTP 429 is not enough to trip this breaker because it may be a short-window rate limit. Cancellation is cooperative and does not suppress retries internal to the external OpenCode CLI.
 
 
 ## Prediction metric type safety
@@ -245,3 +245,8 @@ The per-cycle self-model record stores post-evidence outcome confidence separate
 ### Normalized context contract
 
 `source::bounded_context` returns a normalized (whitespace-collapsed, lowercase) character window around the matched quotation. Consumers must compare normalized text rather than the original input casing; the semantic verifier independently rechecks that the normalized context contains the complete core quotation before including it in a prompt.
+
+
+## Quota-breaker verification — 2026-12-08
+
+After rebasing on concurrent semantic-memory retrieval changes, local gates passed: `cargo fmt --all --check`, `cargo test --locked` (130 passed, 0 failed), and the focused `semantic_memory` suite (12 passed, 0 failed). Quota unit tests check non-retry classification, sanitization into `budget_exhausted`, and recording queued cancellations with no attempt. No live provider batch was run because the observed daily free quota was exhausted; the tests do not establish that already-in-flight requests can be stopped.

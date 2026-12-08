@@ -278,3 +278,13 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 
 - [x] Correct the test to respect the helper's documented normalized lowercase output and add an explicit case-insensitive equivalence assertion.
 - [ ] Re-run formatting and all locked tests; do not mark bounded-context integration complete until the CI run is green.
+
+
+## Daily provider quota handling — 2026-12-08
+
+- [x] Convert explicit daily quota failures to a sanitized `budget_exhausted` worker record and do not retry them.
+- [x] Stop workers from taking further queued tasks after the shared quota cancellation signal; record queued tasks as `cancelled` with a quota-specific reason and zero attempts.
+- [x] Add local regression coverage for sanitized status, no retry classification, and queued-cancellation records.
+- [x] Verify `cargo fmt --all --check` and `cargo test --locked` after rebasing concurrent semantic-memory changes: 130 tests passed, 0 failed; the `semantic_memory` module contributes 12 passing tests.
+- [ ] Verify GitHub Actions for the new quota-status change; do not repeat a live paid/free-provider batch while the daily quota is exhausted.
+- [ ] Check external OpenCode CLI retry behavior separately; Rust-level retry suppression cannot prove that the CLI never retries internally.
