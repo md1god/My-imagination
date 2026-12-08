@@ -334,3 +334,8 @@ The bounded-context helper intentionally normalizes whitespace and case before s
 ## Quota-breaker verification — 2026-12-08
 
 Daily-quota provider errors are now converted to `budget_exhausted` records with a fixed, sanitized message rather than retaining the provider payload. A shared cancellation signal prevents workers from taking further queued work cooperatively; already-running provider calls continue under their own timeout. Regression tests cover non-retry classification, sanitized budget status, quota cancellation notes, and zero attempts for queued cancellations. After integrating the concurrent semantic-memory changes, local verification passed `cargo fmt --all --check` and `cargo test --locked` (130 passed, 0 failed); the focused `semantic_memory` module has 12 tests, all passing. This is not a live quota replay and does not control retries hidden inside the OpenCode CLI.
+
+
+## Dependabot advisory triage — 2026-12-08
+
+The authenticated GitHub Security page showed no open or closed Dependabot alerts in `md1god/MD-automation`. The moderate alert reported by GitHub is instead alert #1 in `md1god/My-imagination`: `idna` below 1.0.0 is present transitively through the exact `url = 2.5.0` pin in `Cargo.lock`. GitHub's remediation advises `url` 2.5.4 or later for the transitive path. The manifest now pins `url = 2.5.4` and removes an unused direct `idna = 1.0.0` dependency; the lockfile resolves only `idna 1.1.0` through `url 2.5.4`. The complete locked Rust suite still passes (130 tests). The alert was open when reviewed; GitHub must rescan the pushed lockfile before its alert status can be called resolved.

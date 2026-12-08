@@ -252,3 +252,8 @@ The per-cycle self-model record stores post-evidence outcome confidence separate
 ## Quota-breaker verification — 2026-12-08
 
 After rebasing on concurrent semantic-memory retrieval changes, local gates passed: `cargo fmt --all --check`, `cargo test --locked` (130 passed, 0 failed), and the focused `semantic_memory` suite (12 passed, 0 failed). Quota unit tests check non-retry classification, sanitization into `budget_exhausted`, and recording queued cancellations with no attempt. No live provider batch was run because the observed daily free quota was exhausted; the tests do not establish that already-in-flight requests can be stopped.
+
+
+## URL parser dependency security update — 2026-12-08
+
+The open moderate GitHub advisory is on `My-imagination`, not `MD-automation`: `url 2.5.0` pulled vulnerable `idna 0.5.0` transitively for the runtime URL parser. The project now pins `url 2.5.4`, which resolves `idna 1.1.0`, and removes an unused direct `idna 1.0.0` pin. `cargo tree --locked -i idna` confirms the affected `0.5.0` release is absent. The local formatting and locked test gates passed; the Dependabot alert itself remained open pending GitHub's post-push rescan.

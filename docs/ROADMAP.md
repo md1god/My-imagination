@@ -288,3 +288,12 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 - [x] Verify `cargo fmt --all --check` and `cargo test --locked` after rebasing concurrent semantic-memory changes: 130 tests passed, 0 failed; the `semantic_memory` module contributes 12 passing tests.
 - [ ] Verify GitHub Actions for the new quota-status change; do not repeat a live paid/free-provider batch while the daily quota is exhausted.
 - [ ] Check external OpenCode CLI retry behavior separately; Rust-level retry suppression cannot prove that the CLI never retries internally.
+
+
+## Dependabot alert triage and URL dependency fix — 2026-12-08
+
+- [x] Authenticated GitHub UI showed no open or closed Dependabot alerts in `md1god/MD-automation`; the moderate alert was in `md1god/My-imagination`.
+- [x] Identify alert #1: `url 2.5.0` brings in affected `idna 0.5.0` through `Cargo.lock`; advisory remedy for the transitive path is `url >= 2.5.4`.
+- [x] Pin `url` to `2.5.4`, remove the unused direct `idna 1.0.0` dependency, and confirm the locked tree now resolves only `idna 1.1.0` through `url`.
+- [x] Run `cargo fmt --all --check` and `cargo test --locked`: 130 tests passed, 0 failed.
+- [ ] Verify GitHub Actions for the dependency change and revisit alert #1 after GitHub rescans the pushed lockfile; do not claim the alert closed before it is observed closed.
