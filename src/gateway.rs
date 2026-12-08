@@ -464,15 +464,20 @@ impl ModelGateway {
         };
 
         let permission_config = opencode_config_content();
-        let workspace = OpenCodeWorkspace::create(&permission_config).map_err(|message| RequestError {
-            message: format!("تعذر إعداد مساحة OpenCode المؤقتة: {message}"),
-            retryable: false,
-        })?;
+        let workspace =
+            OpenCodeWorkspace::create(&permission_config).map_err(|message| RequestError {
+                message: format!("تعذر إعداد مساحة OpenCode المؤقتة: {message}"),
+                retryable: false,
+            })?;
         let model_arg = model.clone();
         let timeout_secs = self.config.timeout_secs.to_string();
         let home = workspace.home.to_string_lossy().to_string();
         let xdg_config = workspace.home.join(".config").to_string_lossy().to_string();
-        let xdg_data = workspace.home.join(".local/share").to_string_lossy().to_string();
+        let xdg_data = workspace
+            .home
+            .join(".local/share")
+            .to_string_lossy()
+            .to_string();
         let xdg_cache = workspace.home.join(".cache").to_string_lossy().to_string();
         let mut command = Command::new("timeout");
         command
@@ -743,13 +748,15 @@ impl OpenCodeWorkspace {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "md1-opencode-{}-{nonce}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("md1-opencode-{}-{nonce}", std::process::id()));
         fs::create_dir(&root).map_err(|error| error.to_string())?;
         let home = root.join("home");
-        for directory in [home.join(".config"), home.join(".local/share"), home.join(".cache")] {
+        for directory in [
+            home.join(".config"),
+            home.join(".local/share"),
+            home.join(".cache"),
+        ] {
             if let Err(error) = fs::create_dir_all(&directory) {
                 let _ = fs::remove_dir_all(&root);
                 return Err(error.to_string());
