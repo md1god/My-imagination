@@ -86,7 +86,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Format/build/locked-test evaluation and baseline-vs-candidate scorecards.
 - [ ] Run the candidate workflow against an actual candidate SHA and verify the artifact bundle.
 - [ ] Candidate generation and a structured promotion mechanism; automatic promotion/push to main remains disabled.
-- [ ] SFT/LoRA/DPO training runner with licensed dataset, held-out evaluation, checkpoint rollback and resource budget.
+- [ ] SFT/LoRA/DPO training runner with licensed dataset, held-out evaluation, checkpoint rollback and resource budget. (Gates fixed in `docs/TRAINING_PROTOCOL.md`: licensed source-disjoint data, LoRA on a pinned small model, preregistered held-out metrics with confidence intervals, immutable checkpoints with hash rollback, free-GPU budget cap, and mandatory human approval. No training has been run; current learning is state/memory/experiment based.)
 - [ ] Managed scheduler with graceful shutdown, health checks, bounded resource budgets and monitoring. (Read-only health reporting implemented as `organism health`: state, semantic memory, self-model, prediction ledger, and workspace load checks with a non-zero exit when unhealthy. A long-running managed scheduler/daemon remains unimplemented; GitHub-hosted runs stay ephemeral.)
 - [ ] Human approval for publishing, messaging, deletion, purchases, deployment and permission changes.
 
