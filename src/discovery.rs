@@ -205,6 +205,30 @@ fn distinct_sourced_keys(items: &[Evidence], question: &str) -> HashSet<String> 
         .collect()
 }
 
+/// Structured multi-source synthesis summary over already-accepted
+/// evidence. Publisher keys are host-derived (see `source_key`); this
+/// counts distinct sourced publishers per side and their overlap. It is
+/// a summary of provenance-bearing items, not a prose synthesis and not
+/// evidence that either side is correct.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EvidenceSynthesis {
+    pub supporting_publishers: usize,
+    pub counter_publishers: usize,
+    pub overlapping_publishers: usize,
+    pub contested: bool,
+}
+
+pub fn synthesize(support: &[Evidence], counter: &[Evidence], question: &str) -> EvidenceSynthesis {
+    let support_keys = distinct_sourced_keys(support, question);
+    let counter_keys = distinct_sourced_keys(counter, question);
+    EvidenceSynthesis {
+        supporting_publishers: support_keys.len(),
+        counter_publishers: counter_keys.len(),
+        overlapping_publishers: support_keys.intersection(&counter_keys).count(),
+        contested: !support_keys.is_empty() && !counter_keys.is_empty(),
+    }
+}
+
 /// Conservative outcome rules. Evidence reaching this function has a URL
 /// returned by web_search and an exact quotation matched against fetched page
 /// text. This verifies quotation provenance, not the truth or interpretation
@@ -523,6 +547,14 @@ pub struct DiscoveryReport {
     pub verified_sources: usize,
     pub independent_publishers: usize,
     pub claim_supported_quotes: usize,
+    #[serde(default)]
+    pub synthesis_supporting_publishers: usize,
+    #[serde(default)]
+    pub synthesis_counter_publishers: usize,
+    #[serde(default)]
+    pub synthesis_overlapping_publishers: usize,
+    #[serde(default)]
+    pub synthesis_contested: bool,
     #[serde(default)]
     pub semantic_status: String,
     #[serde(default)]
@@ -967,6 +999,14 @@ pub fn explore(
         "novelty_vs_prior_memory: {:.3} (lexical Jaccard distance to the closest prior record; informational only — not a literature novelty check and never used to filter questions)",
         memory.novelty(&question)
     ));
+    let synthesis = synthesize(&support, &counter, &question);
+    rationale.push(format!(
+        "multi_source_synthesis: supporting_publishers={} counter_publishers={} overlapping_publishers={} contested={} (host-derived publisher counts over accepted evidence; summary only, not a correctness judgment)",
+        synthesis.supporting_publishers,
+        synthesis.counter_publishers,
+        synthesis.overlapping_publishers,
+        synthesis.contested
+    ));
 
     // Source/provenance records, then conservative semantic verification.
     // This runs before persistence so a contradicted/disputed verdict can
@@ -1140,6 +1180,10 @@ pub fn explore(
         verified_sources,
         independent_publishers,
         claim_supported_quotes,
+        synthesis_supporting_publishers: synthesis.supporting_publishers,
+        synthesis_counter_publishers: synthesis.counter_publishers,
+        synthesis_overlapping_publishers: synthesis.overlapping_publishers,
+        synthesis_contested: synthesis.contested,
         semantic_status: semantic_verification.status.clone(),
         semantic_entailments: semantic_verification.entailment_count,
         semantic_contradictions: semantic_verification.contradiction_count,
@@ -1252,6 +1296,29 @@ mod tests {
         ];
         let (outcome, _, _) = assess_outcome(&[], &counter, "سؤال؟", true);
         assert_eq!(outcome, DiscoveryOutcome::Inconclusive);
+    }
+
+    #[test]
+    fn synthesis_counts_distinct_publishers_overlap_and_contested() {
+        let support = vec![
+            sourced_evidence("وكالة أ", "https://a.example.org/x", true),
+            sourced_evidence("وكالة أ", "https://a.example.org/y", true),
+            sourced_evidence("وكالة ب", "https://b.example.org/z", true),
+        ];
+        let counter = vec![sourced_evidence(
+            "وكالة ب",
+            "https://b.example.org/counter",
+            false,
+        )];
+        let summary = synthesize(&support, &counter, "سؤال؟");
+        assert_eq!(summary.supporting_publishers, 2);
+        assert_eq!(summary.counter_publishers, 1);
+        assert_eq!(summary.overlapping_publishers, 1);
+        assert!(summary.contested);
+
+        let one_sided = synthesize(&support, &[], "سؤال؟");
+        assert!(!one_sided.contested);
+        assert_eq!(one_sided.counter_publishers, 0);
     }
 
     #[test]

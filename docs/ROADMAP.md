@@ -45,7 +45,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [ ] Canonical source records including publisher, publication date and paragraph/locator. (Publisher, canonical locator and normalized quote offset are implemented; publication date stays unknown when the gateway supplies none.)
 - [x] Source deduplication and independence scoring.
 - [x] Independent claim/quotation verification gate (operational multi-model judgments; not a proof of truth).
-- [ ] Counter-evidence search policies and multi-source synthesis.
+- [ ] Counter-evidence search policies and multi-source synthesis. (Structured multi-source synthesis over accepted evidence is implemented: distinct supporting/counter publisher counts, overlap, and contested flag recorded on every discovery report. Dedicated counter-evidence search policies beyond the research prompt remain future work.)
 
 ## Stage 2 — Cognitive architecture
 
