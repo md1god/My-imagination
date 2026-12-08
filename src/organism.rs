@@ -545,8 +545,8 @@ pub fn cycle() -> Result<(), String> {
     );
     let provenance_note = if report.used_cloud {
         format!(
-            "استكشاف عبر مزود سحابي (رموز مدخلة={:?}، مخرجة={:?})؛ {tool_telemetry} الاقتباسات المقبولة محفوظة فقط عند التطابق الحرفي مع نص الصفحة.",
-            report.input_tokens, report.output_tokens
+            "استكشاف عبر مزود سحابي (رموز مدخلة={:?}، مخرجة={:?})؛ {tool_telemetry} {} الاقتباسات المقبولة محفوظة فقط عند التطابق الحرفي مع نص الصفحة.",
+            report.input_tokens, report.output_tokens, report.evidence_filter_diagnostics
         )
     } else {
         format!("استكشاف محلي دون API؛ لا مصادر خارجية جُمعت ولا نتائج مختلقة. {tool_telemetry}")

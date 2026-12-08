@@ -286,6 +286,7 @@ pub struct DiscoveryReport {
     pub completed_fetch_calls: u32,
     pub fetched_page_count: usize,
     pub tool_errors: Vec<String>,
+    pub evidence_filter_diagnostics: String,
     pub outcome: DiscoveryOutcome,
     pub rationale: Vec<String>,
     pub support_count: usize,
@@ -330,46 +331,111 @@ fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
 /// submitted quotation appears verbatim (after whitespace normalization) in
 /// the corresponding web_fetch page text. Model-invented URLs or quotations
 /// are not accepted as evidence.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct EvidenceFilterStats {
+    candidates: u32,
+    invalid_https_url: u32,
+    not_in_search_results: u32,
+    page_not_fetched: u32,
+    quote_too_short: u32,
+    quote_mismatch: u32,
+    accepted: u32,
+}
+
+impl EvidenceFilterStats {
+    fn add(&mut self, other: &Self) {
+        self.candidates = self.candidates.saturating_add(other.candidates);
+        self.invalid_https_url = self.invalid_https_url.saturating_add(other.invalid_https_url);
+        self.not_in_search_results = self.not_in_search_results.saturating_add(other.not_in_search_results);
+        self.page_not_fetched = self.page_not_fetched.saturating_add(other.page_not_fetched);
+        self.quote_too_short = self.quote_too_short.saturating_add(other.quote_too_short);
+        self.quote_mismatch = self.quote_mismatch.saturating_add(other.quote_mismatch);
+        self.accepted = self.accepted.saturating_add(other.accepted);
+    }
+
+    fn diagnostic(&self) -> String {
+        format!(
+            "evidence-filter: candidates={} accepted={} invalid_https_url={} not_in_search_results={} page_not_fetched={} quote_too_short={} quote_mismatch={}",
+            self.candidates,
+            self.accepted,
+            self.invalid_https_url,
+            self.not_in_search_results,
+            self.page_not_fetched,
+            self.quote_too_short,
+            self.quote_mismatch
+        )
+    }
+}
+
 fn retain_search_result_evidence(
     items: Vec<Evidence>,
     search_results: &[WebSearchResult],
     fetched_pages: &[WebFetchResult],
 ) -> Vec<Evidence> {
+    let (accepted, stats) =
+        retain_search_result_evidence_with_stats(items, search_results, fetched_pages);
+    eprintln!("{}", stats.diagnostic());
+    accepted
+}
+
+fn retain_search_result_evidence_with_stats(
+    items: Vec<Evidence>,
+    search_results: &[WebSearchResult],
+    fetched_pages: &[WebFetchResult],
+) -> (Vec<Evidence>, EvidenceFilterStats) {
+    let mut stats = EvidenceFilterStats::default();
     let searched: HashSet<String> = search_results
         .iter()
         .filter_map(|item| canonical_https_url(&item.url))
         .collect();
-    items
-        .into_iter()
-        .filter_map(|mut item| {
-            let canonical = canonical_https_url(&item.locator)?;
-            if !searched.contains(&canonical) {
-                return None;
+    let mut accepted = Vec::new();
+
+    for mut item in items {
+        stats.candidates = stats.candidates.saturating_add(1);
+        let Some(canonical) = canonical_https_url(&item.locator) else {
+            stats.invalid_https_url = stats.invalid_https_url.saturating_add(1);
+            continue;
+        };
+        if !searched.contains(&canonical) {
+            stats.not_in_search_results = stats.not_in_search_results.saturating_add(1);
+            continue;
+        }
+        let Some(page) = fetched_pages.iter().find(|page| {
+            canonical_https_url(&page.url).as_deref() == Some(canonical.as_str())
+        }) else {
+            stats.page_not_fetched = stats.page_not_fetched.saturating_add(1);
+            continue;
+        };
+
+        let quote = normalize_for_quote_match(&item.excerpt_or_note);
+        if quote.chars().count() < 24 {
+            stats.quote_too_short = stats.quote_too_short.saturating_add(1);
+            continue;
+        }
+        let page_text = normalize_for_quote_match(&page.text);
+        if !page_text.contains(&quote) {
+            stats.quote_mismatch = stats.quote_mismatch.saturating_add(1);
+            continue;
+        }
+
+        item.locator = canonical;
+        if !page.title.trim().is_empty() {
+            item.source = page.title.trim().to_string();
+        } else if let Some(result) = search_results
+            .iter()
+            .find(|result| canonical_https_url(&result.url).as_deref() == Some(item.locator.as_str()))
+        {
+            if !result.title.trim().is_empty() {
+                item.source = result.title.trim().to_string();
             }
-            let page = fetched_pages.iter().find(|page| {
-                canonical_https_url(&page.url).as_deref() == Some(canonical.as_str())
-            })?;
-            let quote = normalize_for_quote_match(&item.excerpt_or_note);
-            let page_text = normalize_for_quote_match(&page.text);
-            if quote.chars().count() < 24 || !page_text.contains(&quote) {
-                return None;
-            }
-            item.locator = canonical;
-            if !page.title.trim().is_empty() {
-                item.source = page.title.trim().to_string();
-            } else if let Some(result) = search_results
-                .iter()
-                .find(|r| canonical_https_url(&r.url).as_deref() == Some(item.locator.as_str()))
-            {
-                if !result.title.trim().is_empty() {
-                    item.source = result.title.trim().to_string();
-                }
-            }
-            item.excerpt_or_note =
-                format!("اقتباس مطابق لنص الصفحة المسترجع: {}", item.excerpt_or_note);
-            Some(item)
-        })
-        .collect()
+        }
+        item.excerpt_or_note =
+            format!("اقتباس مطابق لنص الصفحة المسترجع: {}", item.excerpt_or_note);
+        accepted.push(item);
+        stats.accepted = stats.accepted.saturating_add(1);
+    }
+
+    (accepted, stats)
 }
 
 fn normalize_for_quote_match(text: &str) -> String {
@@ -431,6 +497,7 @@ pub fn explore(
     let mut completed_fetch_calls = 0u32;
     let mut fetched_page_count = 0usize;
     let mut tool_errors = Vec::new();
+    let mut evidence_filter_stats = EvidenceFilterStats::default();
     let (support, counter, alternatives, parsed_questions, used_cloud, search_backed) = match brain
     {
         Some(brain) if searches_cap > 0 => {
@@ -459,16 +526,19 @@ pub fn explore(
             tool_errors = result.tool_errors.clone();
             match extract_json_object(&result.answer) {
                 Some(parsed) => {
-                    let support = retain_search_result_evidence(
+                    let (support, support_stats) = retain_search_result_evidence_with_stats(
                         parse_evidence_list(&parsed["supporting_evidence"], true),
                         &result.web_search_results,
                         &result.web_fetch_results,
                     );
-                    let counter = retain_search_result_evidence(
+                    let (counter, counter_stats) = retain_search_result_evidence_with_stats(
                         parse_evidence_list(&parsed["counter_evidence"], false),
                         &result.web_search_results,
                         &result.web_fetch_results,
                     );
+                    evidence_filter_stats.add(&support_stats);
+                    evidence_filter_stats.add(&counter_stats);
+                    eprintln!("evidence-filter-total {}", evidence_filter_stats.diagnostic());
                     let alternatives = parse_string_list(&parsed["alternative_explanations"]);
                     let questions = parse_string_list(&parsed["open_questions"]);
                     // A provider name alone is not proof that web search ran.
@@ -593,6 +663,7 @@ pub fn explore(
         completed_fetch_calls,
         fetched_page_count,
         tool_errors,
+        evidence_filter_diagnostics: evidence_filter_stats.diagnostic(),
         outcome,
         rationale,
         support_count: support.len(),
@@ -700,6 +771,78 @@ mod tests {
         ];
         let (outcome, _, _) = assess_outcome(&[], &counter, "سؤال؟", true);
         assert_eq!(outcome, DiscoveryOutcome::Inconclusive);
+    }
+
+    #[test]
+    fn evidence_filter_reports_each_provenance_rejection_reason() {
+        let search_url = "https://search.example.org/page";
+        let not_searched = "https://not-searched.example.org/page";
+        let not_fetched = "https://not-fetched.example.org/page";
+        let fetched = vec![WebFetchResult {
+            title: "Search page".into(),
+            url: search_url.into(),
+            text: "This page contains an exact quotation that is long enough to be retained.".into(),
+        }];
+        let searched = vec![
+            WebSearchResult { title: "Search page".into(), url: search_url.into() },
+            WebSearchResult { title: "Not fetched".into(), url: not_fetched.into() },
+        ];
+        let quote = "This page contains an exact quotation that is long enough to be retained.";
+        let items = vec![
+            Evidence {
+                source: "invalid".into(),
+                locator: "http://insecure.example.org".into(),
+                excerpt_or_note: quote.into(),
+                supports_claim: true,
+                independently_verified: false,
+            },
+            Evidence {
+                source: "not searched".into(),
+                locator: not_searched.into(),
+                excerpt_or_note: quote.into(),
+                supports_claim: true,
+                independently_verified: false,
+            },
+            Evidence {
+                source: "not fetched".into(),
+                locator: not_fetched.into(),
+                excerpt_or_note: quote.into(),
+                supports_claim: true,
+                independently_verified: false,
+            },
+            Evidence {
+                source: "short".into(),
+                locator: search_url.into(),
+                excerpt_or_note: "too short".into(),
+                supports_claim: true,
+                independently_verified: false,
+            },
+            Evidence {
+                source: "mismatch".into(),
+                locator: search_url.into(),
+                excerpt_or_note: "This is a plausible but fabricated quotation not in the page.".into(),
+                supports_claim: true,
+                independently_verified: false,
+            },
+            Evidence {
+                source: "valid".into(),
+                locator: search_url.into(),
+                excerpt_or_note: quote.into(),
+                supports_claim: true,
+                independently_verified: false,
+            },
+        ];
+
+        let (accepted, stats) =
+            retain_search_result_evidence_with_stats(items, &searched, &fetched);
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(stats.candidates, 6);
+        assert_eq!(stats.invalid_https_url, 1);
+        assert_eq!(stats.not_in_search_results, 1);
+        assert_eq!(stats.page_not_fetched, 1);
+        assert_eq!(stats.quote_too_short, 1);
+        assert_eq!(stats.quote_mismatch, 1);
+        assert_eq!(stats.accepted, 1);
     }
 
     #[test]
