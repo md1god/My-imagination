@@ -210,3 +210,12 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Add regression cases for empty values, null fields, and non-string evidence items.
 - [x] Independently validate successful worker ledger entries in the automation workflow, including model/provider identity and duplicate agent IDs per batch.
 - [ ] Verify the updated Rust CI and run the automation workflow with a live worker batch; schema checks do not prove factual correctness.
+
+
+## Resumable queue fairness — 2026-12-08
+
+- [x] Track attempted and successful worker IDs separately for each exact goal.
+- [x] Schedule never-attempted workers before retries, preventing early-batch starvation during provider outages.
+- [x] Retry unsuccessful workers after all registered agents have received a first attempt.
+- [x] Add regression tests for fair progression and goal-scoped ledger recovery.
+- [ ] Verify the final formatting and locked test run, then validate a live batch of workers after free quota reset.
