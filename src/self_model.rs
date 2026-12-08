@@ -15,7 +15,7 @@ use std::{
 pub const RECENT_CYCLES: usize = 32;
 const SCHEMA_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CycleMetrics {
     pub cycle: u64,
     pub used_cloud: bool,

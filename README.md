@@ -310,3 +310,8 @@ Publisher diversity is now derived from each verified canonical HTTPS URL host, 
 ### Worker quota circuit breaker
 
 The bounded agent queue now stops scheduling new tasks as soon as a worker identifies an explicit provider daily-quota exhaustion (free-models-per-day, openrouter_free_tier_daily, or the configured daily token-budget marker). Already-running calls remain bounded by their provider timeout; queued tasks are checkpointed as cancelled with an explicit quota reason. This avoids spending the rest of the batch repeatedly calling a provider that has declared its daily allowance exhausted. Generic per-minute 429s remain distinct and are not classified as daily quota exhaustion.
+
+
+### CI repair — prediction metrics
+
+Removed the invalid Eq derive from CycleMetrics after adding an f64 confidence field. Floating-point values implement PartialEq but not Eq; this compile-time constraint is enforced by Rust CI.

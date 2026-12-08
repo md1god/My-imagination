@@ -231,3 +231,8 @@ The provenance layer derives publisher identity from the canonical HTTPS URL hos
 ## Worker quota circuit breaker
 
 The agent runtime shares a cancellation token across its bounded worker pool. A worker error containing an explicit daily free-tier quota marker trips a separate quota_exhausted flag and cancels the shared queue. Already-running provider calls finish under their own timeout; queued records are written as cancelled with the reason "cancelled after provider daily quota exhaustion". A generic HTTP 429 is not enough to trip this breaker because it may be a short-window rate limit. This is load shedding, not a claim that any cancelled agent completed its task.
+
+
+## Prediction metric type safety
+
+CycleMetrics contains floating-point confidence/probability values and therefore derives PartialEq, not Eq. Rust's type system does not permit Eq for f64 because NaN breaks equivalence semantics; numeric fields are validated as finite probabilities before persistence.
