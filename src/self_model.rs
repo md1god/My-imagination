@@ -120,39 +120,39 @@ impl PerformanceSelfModel {
         }
         self.summary.search_attempts = self
             .summary
-            .summary
+            .search_attempts
             .saturating_add(metrics.search_attempts as u64);
         self.summary.completed_search_calls = self
             .summary
-            .summary
+            .completed_search_calls
             .saturating_add(metrics.completed_search_calls as u64);
         self.summary.fetch_attempts = self
             .summary
-            .summary
+            .fetch_attempts
             .saturating_add(metrics.fetch_attempts as u64);
         self.summary.completed_fetch_calls = self
             .summary
-            .summary
+            .completed_fetch_calls
             .saturating_add(metrics.completed_fetch_calls as u64);
         self.summary.search_results = self
             .summary
-            .summary
+            .search_results
             .saturating_add(metrics.search_results as u64);
         self.summary.fetched_pages = self
             .summary
-            .summary
+            .fetched_pages
             .saturating_add(metrics.fetched_pages as u64);
         self.summary.accepted_quotes = self
             .summary
-            .summary
+            .accepted_quotes
             .saturating_add(metrics.accepted_quotes as u64);
         self.summary.input_tokens = self
             .summary
-            .summary
+            .input_tokens
             .saturating_add(metrics.input_tokens);
         self.summary.output_tokens = self
             .summary
-            .summary
+            .output_tokens
             .saturating_add(metrics.output_tokens);
         if metrics.accepted_quotes == 0 {
             self.summary.unverified_cycles = self.summary.unverified_cycles.saturating_add(1);
