@@ -221,3 +221,7 @@ Rust CI #206 passed `cargo fmt --all --check`, locked dependency checking, and `
 ## Manual worker dispatch semantics
 
 The companion workflow must interpret the optional `run_agents` dispatch input as enabled unless the caller explicitly sets it to `false`. Both the worker execution step and its ledger validator use the same predicate. This avoids a silent no-op when a dispatch payload omits the optional input. A successful research workflow is not equivalent to a successful worker batch: run #39 completed its offline cycle and state persistence, while the worker steps were skipped. OpenRouter returned HTTP 429 (`free-models-per-day`, remaining=0), so that run did not collect external research evidence or demonstrate semantic verification.
+
+## Publisher identity and independence
+
+The provenance layer derives publisher identity from the canonical HTTPS URL host and overwrites any publisher label supplied by a model/search result. The independent-publisher count uses only this URL-derived identity. This closes a source-independence spoofing path in which two URLs on one host could be assigned different model-generated publisher names. Host diversity is only a conservative proxy: distinct hosts may share corporate ownership or editorial control, so it is not proof of source independence.
