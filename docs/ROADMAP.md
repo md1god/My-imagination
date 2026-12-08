@@ -135,3 +135,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 - [x] Replace fragile first-brace/last-brace parsing with schema-aware JSON candidate extraction; tolerate explanatory preambles and Markdown fences while retaining strict quote provenance.
 - [ ] Verify the next live cycle yields parsed evidence candidates, exact quote matches, two distinct affirmative verifier judgments, and a fully validated persistent-state commit.
+
+
+- [ ] Build a preregistered consciousness-indicator benchmark across multiple theories; measure broadcast reach/latency, recurrent-processing ablations, metacognitive calibration, memory integration, and self-model prediction accuracy. Report indicators only, never proof of subjective experience.
+- [ ] Include theory-adversarial tests and negative controls; account for the 2025 COGITATE results challenging key predictions of both GNWT and IIT (https://www.nature.com/articles/s41586-025-08888-1).
