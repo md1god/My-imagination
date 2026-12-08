@@ -523,6 +523,7 @@ impl ModelGateway {
             } else {
                 detail.replace(&self.config.opencode_api_key, "[REDACTED]")
             };
+            let retryable = is_retryable_cli_failure(output.status.code(), &detail);
             return Err(RequestError {
                 message: format!(
                     "OpenCode CLI انتهى برمز {:?}: {}",
@@ -536,7 +537,7 @@ impl ModelGateway {
                         .rev()
                         .collect::<String>()
                 ),
-                retryable: true,
+                retryable,
             });
         }
 
@@ -797,6 +798,16 @@ fn opencode_config_content() -> String {
         }
     })
     .to_string()
+}
+
+fn is_retryable_cli_failure(exit_code: Option<i32>, message: &str) -> bool {
+    let normalized = message.to_ascii_lowercase();
+    let rate_limited = normalized.contains("429")
+        || normalized.contains("rate limit")
+        || normalized.contains("free-models-per-day")
+        || normalized.contains("retry-after");
+    let timed_out = exit_code == Some(124);
+    !rate_limited && !timed_out
 }
 
 fn prioritize_free_models(mut models: Vec<String>, requested: &str) -> Vec<String> {
@@ -1159,6 +1170,19 @@ mod tests {
         assert_eq!(config.max_tokens, 8192);
         assert_eq!(config.timeout_secs, 15);
         assert_eq!(config.max_retries, 2);
+    }
+
+    #[test]
+    fn cli_rate_limits_and_timeouts_are_not_retried() {
+        assert!(!is_retryable_cli_failure(
+            Some(1),
+            "HTTP 429 free-models-per-day retry-after 64000000"
+        ));
+        assert!(!is_retryable_cli_failure(Some(124), "command timed out"));
+        assert!(is_retryable_cli_failure(
+            Some(1),
+            "temporary connection reset"
+        ));
     }
 
     #[test]
