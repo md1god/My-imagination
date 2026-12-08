@@ -72,7 +72,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [ ] Independent datasets and held-out evaluation.
 - [ ] Novelty checks against literature and prior memory.
 - [x] Statistical tests with multiple-comparison correction (`experiment analyze-family` applies Bonferroni alpha across the declared family and records the corrected alpha per result).
-- [ ] Evidence-linked research reports and correction dataset with provenance.
+- [ ] Evidence-linked research reports and correction dataset with provenance. (Evidence-linked report generation is implemented: `organism report` writes derived counts by kind/status and a sourced-record index to `organism/research_report.json`. A curated correction dataset remains unimplemented.)
 - [ ] Skill proposals and version registry; external feedback required.
 
 ## Stage 5 — Safe self-improvement and continuous operation

@@ -39,6 +39,7 @@ Commands:
   seed [N]               Run legacy online research cycles
   organism status        Show persistent organism state
   organism reflect       Review saved episodes and state
+  organism report        Generate evidence-linked report from semantic memory
   organism cycle         Run one web research cycle
   organism run [N]       Run 1..5 bounded research/reflection cycles
   evolve assess <base> <candidate>
@@ -120,6 +121,7 @@ fn main() {
         "organism" => match args.get(2).map(String::as_str).unwrap_or("status") {
             "status" => organism::status(),
             "reflect" => organism::reflect(),
+            "report" => organism::report(),
             "cycle" => organism::cycle(),
             "run" => {
                 let n = args

@@ -174,6 +174,7 @@ cargo run --release -- evolve candidate-generate "تحسين اختبار محد
 - `organism/workspace.jsonl`: قرارات منافسة التركيز والبث المنطقي.
 - `organism/self_model.json` و`.bak`: مؤشرات الأداء التشغيلية مع الاسترداد.
 - `organism/experiments/`: تسجيلات الفرضيات وسجلات عينات baseline/candidate ونتائج Fisher exact.
+- `organism/research_report.json`: تقرير مشتق (يُعاد توليده بـ`organism report`) بعدّادات حسب النوع/حالة التحقق وفهرس للسجلات الموثقة المصدر؛ وجود المصدر بيانات provenance وليس إثبات صحة.
 
 راجع السجلات دوريًا. زيادة الثقة أو تكرار الإجماع لا يحولان الادعاء إلى حقيقة دون أدلة مناسبة.
 

@@ -23,6 +23,7 @@ const WORKSPACE_PATH: &str = "organism/workspace.jsonl";
 const SELF_MODEL_PATH: &str = "organism/self_model.json";
 const PREDICTION_PATH: &str = "organism/predictions.jsonl";
 const SELF_MODEL_BAK_PATH: &str = "organism/self_model.json.bak";
+const REPORT_PATH: &str = "organism/research_report.json";
 const MAX_CYCLES_PER_RUN: usize = 5;
 const CORE_SKILLS: &str = include_str!("../skills/CORE_SKILLS.md");
 
@@ -375,6 +376,120 @@ fn print_self_model_summary(summary: &CapabilitySummary) {
         summary.output_tokens,
         summary.classified_tool_errors.values().sum::<u64>()
     );
+}
+
+/// Build an evidence-linked research report from current semantic memory.
+/// Pure/deterministic over the loaded memory: counts by kind and
+/// verification status plus the sourced-record index. Presence of a
+/// source URL is provenance metadata only, not truth verification.
+pub fn build_report(memory: &SemanticMemory) -> serde_json::Value {
+    use crate::semantic_memory::{KnowledgeKind, VerificationStatus};
+    let stats = memory.stats();
+    let mut by_kind = serde_json::Map::new();
+    let mut by_status = serde_json::Map::new();
+    for (label, count) in [
+        ("fact", 0usize),
+        ("discovery", 0),
+        ("hypothesis", 0),
+        ("question", 0),
+        ("inference", 0),
+        ("opinion", 0),
+    ] {
+        by_kind.insert(label.to_string(), serde_json::json!(count));
+    }
+    for (label, count) in [
+        ("supported", 0usize),
+        ("partially_supported", 0),
+        ("refuted", 0),
+        ("inconclusive", 0),
+        ("unverified", 0),
+    ] {
+        by_status.insert(label.to_string(), serde_json::json!(count));
+    }
+    let kind_label = |kind: KnowledgeKind| match kind {
+        KnowledgeKind::Fact => "fact",
+        KnowledgeKind::Discovery => "discovery",
+        KnowledgeKind::Hypothesis => "hypothesis",
+        KnowledgeKind::Question => "question",
+        KnowledgeKind::Inference => "inference",
+        KnowledgeKind::Opinion => "opinion",
+    };
+    let status_label = |status: VerificationStatus| match status {
+        VerificationStatus::Supported => "supported",
+        VerificationStatus::PartiallySupported => "partially_supported",
+        VerificationStatus::Refuted => "refuted",
+        VerificationStatus::Inconclusive => "inconclusive",
+        VerificationStatus::Unverified => "unverified",
+    };
+    let mut sourced_records = Vec::new();
+    for record in memory.all() {
+        let kind_key = kind_label(record.kind).to_string();
+        let next = by_kind
+            .get(&kind_key)
+            .and_then(|value| value.as_u64())
+            .unwrap_or(0)
+            + 1;
+        by_kind.insert(kind_key, serde_json::json!(next));
+        let status_key = status_label(record.verification_status).to_string();
+        let next = by_status
+            .get(&status_key)
+            .and_then(|value| value.as_u64())
+            .unwrap_or(0)
+            + 1;
+        by_status.insert(status_key, serde_json::json!(next));
+        if record.has_source() {
+            sourced_records.push(serde_json::json!({
+                "id": record.id,
+                "kind": kind_label(record.kind),
+                "verification_status": status_label(record.verification_status),
+                "source": record.source,
+                "source_url": record.source_url,
+                "confidence": record.confidence,
+                "evidence_items": record.evidence.len(),
+                "contradicts": record.contradicts,
+            }));
+        }
+    }
+    serde_json::json!({
+        "generated_at_unix": now(),
+        "total_records": stats.total_records,
+        "sourced_records": stats.sourced_records,
+        "unsourced_ratio": stats.unsourced_ratio,
+        "open_questions": stats.open_questions,
+        "open_question_texts": memory.open_questions(),
+        "contradiction_pairs": stats.contradiction_pairs,
+        "supported": stats.supported,
+        "refuted": stats.refuted,
+        "by_kind": by_kind,
+        "by_verification_status": by_status,
+        "sourced_record_index": sourced_records,
+        "note": "Derived evidence-linked index from lexical semantic memory. A listed source is provenance metadata, not proof that the claim is true.",
+    })
+}
+
+/// Generate `organism/research_report.json` from the persisted semantic
+/// memory and print a compact summary. The report is derived output and
+/// can be regenerated at any time from `knowledge.jsonl`.
+pub fn report() -> Result<(), String> {
+    let memory = SemanticMemory::load_recovering(KNOWLEDGE_PATH, KNOWLEDGE_BAK_PATH)?;
+    let value = build_report(&memory);
+    fs::create_dir_all(ROOT).map_err(|e| e.to_string())?;
+    fs::write(
+        REPORT_PATH,
+        serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    println!(
+        "Research report: records={} sourced={} open_questions={} contradictions={} supported={} refuted={}",
+        value["total_records"],
+        value["sourced_records"],
+        value["open_questions"],
+        value["contradiction_pairs"],
+        value["supported"],
+        value["refuted"]
+    );
+    println!("log: {REPORT_PATH}");
+    Ok(())
 }
 
 pub fn reflect() -> Result<(), String> {
@@ -830,6 +945,48 @@ mod tests {
         append_episode_at(&path, &next_cycle).unwrap();
         let raw = fs::read_to_string(&path).unwrap();
         assert_eq!(raw.lines().count(), 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn research_report_indexes_sourced_records_and_open_questions() {
+        use crate::semantic_memory::{KnowledgeDraft, KnowledgeKind, VerificationStatus};
+        let dir = temp_dir("report");
+        let path = dir.join("knowledge.jsonl");
+        let mut memory = SemanticMemory::load(&path).unwrap();
+
+        let mut sourced = KnowledgeDraft::sourced(
+            KnowledgeKind::Fact,
+            "sourced claim about probes",
+            "Example Agency",
+            "https://example.org/probes",
+        );
+        sourced.evidence = vec!["exact quotation from the page".into()];
+        sourced.verification_status = VerificationStatus::PartiallySupported;
+        memory.upsert(sourced, 10).unwrap();
+
+        memory
+            .upsert(
+                KnowledgeDraft::new(KnowledgeKind::Question, "open question about orbits?"),
+                11,
+            )
+            .unwrap();
+
+        let report = build_report(&memory);
+        assert_eq!(report["total_records"], 2);
+        assert_eq!(report["sourced_records"], 1);
+        assert_eq!(report["by_verification_status"]["partially_supported"], 1);
+        assert_eq!(report["by_verification_status"]["unverified"], 1);
+        assert_eq!(report["by_kind"]["fact"], 1);
+        assert_eq!(report["by_kind"]["question"], 1);
+        let index = report["sourced_record_index"].as_array().unwrap();
+        assert_eq!(index.len(), 1);
+        assert_eq!(index[0]["source_url"], "https://example.org/probes");
+        let questions = report["open_question_texts"].as_array().unwrap();
+        assert!(questions
+            .iter()
+            .any(|q| q.as_str().unwrap_or_default().contains("orbits")));
 
         let _ = fs::remove_dir_all(&dir);
     }

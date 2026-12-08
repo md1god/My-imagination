@@ -65,6 +65,7 @@ Quote matching establishes provenance of the text only; it does not independentl
 - organism/state.json and .bak: operational state, goals, cycle and token counters.
 - organism/episodes.jsonl: research and reflection episodes.
 - organism/knowledge.jsonl and .bak: append-only semantic memory and recovery.
+- organism/research_report.json: derived, regenerable evidence-linked report (`organism report`) with counts by kind/status and a sourced-record index; provenance presence is not truth verification.
 - organism/workspace.jsonl: workspace competition and logical broadcast decisions.
 - organism/self_model.json and .bak: measured runtime performance indicators.
 - identity.json, memory.json, and research/: legacy identity and Genesis Seed compatibility data.
