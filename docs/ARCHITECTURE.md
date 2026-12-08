@@ -165,3 +165,8 @@ Run #30 received OpenRouter HTTP 429 `free-models-per-day`, with `X-RateLimit-Li
 
 
 The scheduled research workflow now runs once daily at 03:17 UTC, three hours after the observed OpenRouter free-tier reset at 00:00 UTC. Manual `workflow_dispatch` remains available. This reduces repeated quota-exhaustion attempts; it cannot reserve the shared account quota against other repositories or applications.
+
+
+## Provider-error offline fallback
+
+A provider error previously propagated with `?` from `explore`, so the organism exited before advancing/persisting its cycle counter; the workflow's offline validator then correctly rejected the incomplete state. The research path now classifies provider errors (e.g. rate-limited) without logging raw error payloads and returns an explicit empty `ResearchResult`. This produces an `offline-discovery` episode with zero sources, zero quotes, and no cloud claim. The automation validator still checks that the cycle counter advanced exactly once and that all state files are valid before persistence. Offline fallback is operational continuity, not research evidence.
