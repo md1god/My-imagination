@@ -18,6 +18,11 @@ pub struct SourceRecord {
     /// fetched page text, when the evidence filter computed it.
     #[serde(default)]
     pub quote_offset_chars: Option<usize>,
+    /// Bounded surrounding page context (already normalized) around the
+    /// quote, when the evidence filter captured it. Verifier judgments are
+    /// checked for completeness against this context before use.
+    #[serde(default)]
+    pub page_context: Option<String>,
 }
 
 pub fn canonical_url(raw: &str) -> Option<String> {
@@ -53,6 +58,25 @@ pub fn quote_matches_page(quote: &str, page_text: &str) -> bool {
     let q = normalize_quote(quote);
     let p = normalize_quote(page_text);
     q.chars().count() >= 24 && p.contains(&q)
+}
+
+/// Bounded character window around `quote` inside normalized `page_text`:
+/// up to `radius_chars` characters before and after the quote. Returns
+/// `None` when the normalized quote is absent (completeness check fails).
+/// Operates on chars so multibyte text cannot panic on byte boundaries.
+pub fn bounded_context(page_text: &str, quote: &str, radius_chars: usize) -> Option<String> {
+    let page = normalize_quote(page_text);
+    let needle = normalize_quote(quote);
+    if needle.is_empty() {
+        return None;
+    }
+    let start_byte = page.find(&needle)?;
+    let page_chars: Vec<char> = page.chars().collect();
+    let quote_start = page[..start_byte].chars().count();
+    let quote_len = needle.chars().count();
+    let from = quote_start.saturating_sub(radius_chars);
+    let to = (quote_start + quote_len + radius_chars).min(page_chars.len());
+    Some(page_chars[from..to].iter().collect())
 }
 
 pub fn verify_record(record: &mut SourceRecord, page_text: &str) -> bool {
@@ -148,6 +172,7 @@ mod tests {
             supports_claim: true,
             published_at: None,
             quote_offset_chars: None,
+            page_context: None,
         };
         let mut same_host_b = SourceRecord {
             url: "https://publisher.example/b".into(),
@@ -159,6 +184,7 @@ mod tests {
             supports_claim: true,
             published_at: None,
             quote_offset_chars: None,
+            page_context: None,
         };
         let quote_a = same_host_a.quote.clone();
         let quote_b = same_host_b.quote.clone();
@@ -181,6 +207,7 @@ mod tests {
             supports_claim: true,
             published_at: None,
             quote_offset_chars: None,
+            page_context: None,
         };
         let mut b = SourceRecord {
             url: "https://beta.example/b".into(),
@@ -192,6 +219,7 @@ mod tests {
             supports_claim: true,
             published_at: None,
             quote_offset_chars: None,
+            page_context: None,
         };
         let quote_a = a.quote.clone();
         let quote_b = b.quote.clone();
@@ -226,6 +254,7 @@ mod tests {
                 supports_claim: true,
                 published_at: None,
                 quote_offset_chars: None,
+                page_context: None,
             },
             SourceRecord {
                 url: "https://a.org/x".into(),
@@ -237,6 +266,7 @@ mod tests {
                 supports_claim: true,
                 published_at: None,
                 quote_offset_chars: None,
+                page_context: None,
             },
             SourceRecord {
                 url: "https://b.org/y".into(),
@@ -248,11 +278,24 @@ mod tests {
                 supports_claim: false,
                 published_at: None,
                 quote_offset_chars: None,
+                page_context: None,
             },
         ];
         dedupe(&mut rs);
         assert_eq!(rs.len(), 2);
         assert_eq!(independent_publishers(&rs), 2);
+    }
+
+    #[test]
+    fn bounded_context_windows_around_quote_and_requires_match() {
+        let page = "alpha beta gamma QUOTE HERE delta epsilon zeta";
+        let ctx = bounded_context(page, "QUOTE HERE", 10).expect("quote present");
+        assert!(ctx.contains("QUOTE HERE"));
+        assert!(ctx.chars().count() <= 10 + "QUOTE HERE".chars().count() + 10);
+        assert!(bounded_context(page, "absent text entirely", 10).is_none());
+        let arabic = bounded_context("نص عربي طويل قبل الاقتباس وبعده نص آخر", "الاقتباس", 5)
+            .expect("arabic quote present");
+        assert!(arabic.contains("الاقتباس"));
     }
 
     #[test]

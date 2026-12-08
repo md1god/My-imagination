@@ -35,6 +35,10 @@ pub struct Evidence {
     /// page; set only by the provenance filter for accepted evidence.
     #[serde(default)]
     pub quote_offset_chars: Option<usize>,
+    /// Bounded surrounding context from the fetched page, set only by the
+    /// provenance filter for accepted evidence.
+    #[serde(default)]
+    pub page_context: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -382,6 +386,21 @@ fn parse_semantic_judgment(model: &str, answer: &str, source_url: &str) -> Model
     }
 }
 
+/// Return the record's bounded page context only when it is complete:
+/// the normalized context must contain the core quotation (the evidence
+/// prefix added by the provenance filter is stripped first).
+fn validated_page_context(record: &crate::source::SourceRecord) -> Option<&str> {
+    let context = record.page_context.as_ref()?;
+    let core = record
+        .quote
+        .strip_prefix("اقتباس مطابق لنص الصفحة المسترجع:")
+        .map(str::trim)
+        .unwrap_or(record.quote.as_str());
+    crate::source::normalize_quote(context)
+        .contains(&crate::source::normalize_quote(core))
+        .then_some(context.as_str())
+}
+
 fn collect_judgments_with_brain(
     claim: &str,
     records: &[crate::source::SourceRecord],
@@ -393,9 +412,13 @@ fn collect_judgments_with_brain(
         .filter(|r| r.verified)
         .take(MAX_SEMANTIC_JUDGMENTS)
     {
+        let context_note = match validated_page_context(record) {
+            Some(context) => format!("\nSurrounding verified page context (bounded): {context}"),
+            None => "\nSurrounding page context: unavailable or incomplete; judge the quotation alone and prefer unclear when context matters.".to_string(),
+        };
         let prompt = format!(
-            "You are an independent claim verifier. Claim: {claim}\nVerified quotation: {}\nSource: {}\nDecide only whether the quotation, in context, entails or contradicts the claim. Return STRICT JSON only: {{\"label\":\"entails|contradicts|unclear\",\"confidence\":0.0,\"rationale\":\"short\"}}. Do not invent facts; use unclear when the quotation does not settle the claim.",
-            record.quote, record.locator
+            "You are an independent claim verifier. Claim: {claim}\nVerified quotation: {}\nSource: {}{}\nDecide only whether the quotation, in context, entails or contradicts the claim. Return STRICT JSON only: {{\"label\":\"entails|contradicts|unclear\",\"confidence\":0.0,\"rationale\":\"short\"}}. Do not invent facts; use unclear when the quotation does not settle the claim.",
+            record.quote, record.locator, context_note
         );
         judgments.push(match brain.research_with_search_limit(&prompt, 0) {
             Ok(result) => parse_semantic_judgment(&result.model, &result.answer, &record.url),
@@ -554,6 +577,7 @@ fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
                 supports_claim: supports,
                 independently_verified: false,
                 quote_offset_chars: None,
+                page_context: None,
             })
         })
         .collect()
@@ -681,6 +705,7 @@ fn retain_search_result_evidence_with_stats(
         item.quote_offset_chars = page_text
             .find(&quote)
             .map(|byte_index| page_text[..byte_index].chars().count());
+        item.page_context = crate::source::bounded_context(&page_text, &quote, 240);
 
         item.locator = canonical;
         if !page.title.trim().is_empty() {
@@ -956,6 +981,7 @@ pub fn explore(
                 && crate::source::lexical_claim_support(&hypothesis_claim, &e.excerpt_or_note),
             published_at: None,
             quote_offset_chars: e.quote_offset_chars,
+            page_context: e.page_context.clone(),
         })
         .collect();
     crate::source::dedupe(&mut source_records);
@@ -1136,6 +1162,7 @@ mod tests {
             supports_claim: supports,
             independently_verified: true,
             quote_offset_chars: None,
+            page_context: None,
         }
     }
 
@@ -1171,6 +1198,7 @@ mod tests {
             supports_claim: supports,
             independently_verified: false,
             quote_offset_chars: None,
+            page_context: None,
         }
     }
 
@@ -1252,6 +1280,7 @@ mod tests {
                 supports_claim: true,
                 independently_verified: false,
                 quote_offset_chars: None,
+                page_context: None,
             },
             Evidence {
                 source: "not searched".into(),
@@ -1260,6 +1289,7 @@ mod tests {
                 supports_claim: true,
                 independently_verified: false,
                 quote_offset_chars: None,
+                page_context: None,
             },
             Evidence {
                 source: "not fetched".into(),
@@ -1268,6 +1298,7 @@ mod tests {
                 supports_claim: true,
                 independently_verified: false,
                 quote_offset_chars: None,
+                page_context: None,
             },
             Evidence {
                 source: "short".into(),
@@ -1276,6 +1307,7 @@ mod tests {
                 supports_claim: true,
                 independently_verified: false,
                 quote_offset_chars: None,
+                page_context: None,
             },
             Evidence {
                 source: "mismatch".into(),
@@ -1285,6 +1317,7 @@ mod tests {
                 supports_claim: true,
                 independently_verified: false,
                 quote_offset_chars: None,
+                page_context: None,
             },
             Evidence {
                 source: "valid".into(),
@@ -1293,6 +1326,7 @@ mod tests {
                 supports_claim: true,
                 independently_verified: false,
                 quote_offset_chars: None,
+                page_context: None,
             },
         ];
 
@@ -1300,6 +1334,11 @@ mod tests {
             retain_search_result_evidence_with_stats(items, &searched, &fetched);
         assert_eq!(accepted.len(), 1);
         assert_eq!(accepted[0].quote_offset_chars, Some(0));
+        assert!(accepted[0]
+            .page_context
+            .as_deref()
+            .unwrap_or_default()
+            .contains("exact quotation"));
         assert_eq!(stats.candidates, 6);
         assert_eq!(stats.invalid_https_url, 1);
         assert_eq!(stats.not_in_search_results, 1);
@@ -1365,6 +1404,7 @@ mod tests {
             supports_claim: true,
             independently_verified: false,
             quote_offset_chars: None,
+            page_context: None,
         };
         let accepted = retain_search_result_evidence(vec![evidence], &returned, &fetched);
         assert_eq!(accepted.len(), 1);
@@ -1470,6 +1510,30 @@ mod tests {
         let chosen = choose_question(&memory, "السؤال الأول المفتوح؟", "هدف");
         assert_eq!(chosen, "السؤال الثاني المفتوح؟");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn validated_page_context_requires_core_quote_inside_context() {
+        let make_record = |page_context: Option<String>| crate::source::SourceRecord {
+            url: "https://a.example.org/x".into(),
+            title: "t".into(),
+            publisher: "a.example.org".into(),
+            quote: "اقتباس مطابق لنص الصفحة المسترجع: the core quotation text here".into(),
+            locator: "https://a.example.org/x".into(),
+            verified: true,
+            supports_claim: true,
+            published_at: None,
+            quote_offset_chars: Some(12),
+            page_context,
+        };
+        let complete = make_record(Some(
+            "prefix words the core quotation text here suffix words".into(),
+        ));
+        assert!(validated_page_context(&complete).is_some());
+        let incomplete = make_record(Some("prefix words without the passage suffix".into()));
+        assert!(validated_page_context(&incomplete).is_none());
+        let missing = make_record(None);
+        assert!(validated_page_context(&missing).is_none());
     }
 
     #[test]

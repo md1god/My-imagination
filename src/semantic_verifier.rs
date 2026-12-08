@@ -240,6 +240,7 @@ mod tests {
             supports_claim: true,
             published_at: None,
             quote_offset_chars: None,
+            page_context: None,
         }
     }
     fn judgment(model: &str, label: JudgmentLabel, source_url: &str) -> ModelJudgment {

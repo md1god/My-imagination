@@ -187,7 +187,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Require two distinct verifier model IDs to entail the same two or more verified sources from at least two independent publishers before emitting the internal `supported` semantic-verification status.
 - [x] Add regression coverage for split-source agreement, repeated judgments from one model, unclear second-model judgments, and explicit disagreement.
 - [ ] Run the updated Rust formatting and locked test gates on the resulting main commit and verify GitHub Actions.
-- [ ] Extend verifier inputs from isolated quotations to bounded surrounding page context and paragraph locators; validate context completeness before semantic judgments.
+- [x] Extend verifier inputs from isolated quotations to bounded surrounding page context (±240 chars around the quote in the normalized fetched page, with quote offset retained); validate context completeness (normalized context must contain the core quotation) before semantic judgments, and tell the verifier to prefer `unclear` when context is unavailable/incomplete.
 - [ ] Demonstrate a live cycle with two genuinely distinct free verifier models affirming the same independently published sources.
 
 
@@ -199,7 +199,7 @@ A checkbox is complete only when implementation, tests and documentation exist.
 - [x] Add a dedicated regression test that exercises the exact duplicate-offline episode fallback (`duplicate_offline_episode_append_is_suppressed` drives `append_episode_at` twice with different timestamps and asserts one ledger line, then a new cycle appends a second). Run #38 passed the normal offline-discovery path; the workflow-level branch still needs a live duplicate run to be observed end-to-end.
 - [ ] Run and validate the next scheduled 20-worker batch after the OpenRouter free-tier reset (published reset in the observed response: 2026-12-09 00:00 UTC; workflow schedule: 03:17 UTC).
 - [ ] Demonstrate live two-model agreement on the same two independently published, quote-verified sources.
-- [ ] Extend semantic verification from isolated quotations to bounded source-page context and paragraph locators.
+- [x] Extend semantic verification from isolated quotations to bounded source-page context (see the ±240-char validated context entry above; paragraph locators beyond quote offset remain future work).
 - [ ] Implement a separately evaluated, free training pipeline for model-weight updates; current continuous learning is state/memory/experiment based, not weight training.
 
 
