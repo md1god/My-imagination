@@ -154,3 +154,6 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 - [x] Convert provider rate-limit/configuration failures into explicit, evidence-free offline-discovery cycles so the organism can persist valid operational state; preserve the state validator and never mark offline output as sourced knowledge.
 - [ ] Confirm the queued automation run persists only a valid offline cycle while OpenRouter quota is exhausted, then resume sourced research after the daily reset.
+
+
+- [x] Classify free-provider 429/Retry-After and CLI timeout exits as non-retryable; retain bounded retries for transient connection failures.
