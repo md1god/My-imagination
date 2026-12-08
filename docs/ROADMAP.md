@@ -147,3 +147,6 @@ A checkbox is complete only when implementation, tests and documentation exist.
 
 - [x] Make the automation workflow fail closed on provider errors while still validating a complete offline-discovery state; do not skip validation or persist partial state after a 429/timeout.
 - [ ] Resume live inference after the OpenRouter free-tier reset; confirm accepted quotations and dual-model semantic verification before any sourced knowledge is persisted.
+
+
+- [x] Move the scheduled free research cycle to once daily after the provider's UTC reset; retain manual dispatch and fail-closed validation.
