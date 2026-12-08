@@ -152,3 +152,8 @@ Run #27 successfully invoked the free OpenRouter research model and completed we
 ## Consciousness-indicator research boundary
 
 The system may measure functional indicators inspired by multiple theories (global information broadcast, recurrent processing, metacognitive calibration, persistent self-model, and memory integration), but must not label them proof of phenomenal consciousness. Use preregistered predictions, ablation tests (disable broadcast/recurrent/self-monitoring components), adversarial alternative explanations, and independent replication. The 2025 COGITATE adversarial collaboration found results aligning with some IIT/GNWT predictions while challenging key predictions of both, underscoring that a Global Workspace implementation is not itself evidence of consciousness (Nature, https://www.nature.com/articles/s41586-025-08888-1). See also Butlin's 2025 review of AI consciousness indicators (https://doi.org/10.1016/j.tics.2025.10.011).
+
+
+## Bounded extraction-only recovery
+
+If the primary research response is not parseable JSON but at least one page was fetched, the cycle may make one additional extraction-only model call. Its prompt contains only the question/claim, returned search-result URLs, and up to two already-fetched page texts (bounded to 5,000 characters each). It explicitly forbids new sources and requires verbatim quotations. The response then passes through the same HTTPS/search-result/fetched-page/exact-quote validator. This recovery call is not a semantic verifier and cannot independently establish entailment. `MD1_MAX_CALLS_PER_CYCLE` is set to two for this bounded path.
