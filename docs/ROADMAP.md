@@ -51,7 +51,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 - [x] Global Workspace salience competition and controlled logical broadcast.
 - [x] Performance self-model with measured capability rates, uncertainty and task outcomes.
-- [ ] Prediction-error tracking and predictive world model.
+- [ ] Prediction-error tracking and predictive world model. (Prediction-error/calibration tracking is implemented in the performance self-model: rule-derived cycle confidence vs. accepted-quotation outcome, with mean calibration error in `organism status`. A predictive world model remains unimplemented.)
 - [ ] Temporal and provenance-aware semantic/procedural retrieval beyond lexical Jaccard.
 
 ## Stage 3 — Real multi-agent runtime

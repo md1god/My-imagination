@@ -353,6 +353,10 @@ fn print_self_model_summary(summary: &CapabilitySummary) {
         summary.output_tokens,
         summary.classified_tool_errors.values().sum::<u64>()
     );
+    println!(
+        "Calibration (prediction error vs accepted quotations): cycles={} mean_error={:?} total_error={:.3}",
+        summary.calibration_cycles, summary.mean_calibration_error, summary.calibration_error_total
+    );
 }
 
 pub fn reflect() -> Result<(), String> {
@@ -478,6 +482,7 @@ pub fn cycle() -> Result<(), String> {
         input_tokens: report.input_tokens.unwrap_or_default(),
         output_tokens: report.output_tokens.unwrap_or_default(),
         outcome: report.outcome.label().to_string(),
+        confidence: report.confidence,
         experiment_id: experiment_assignment
             .as_ref()
             .map(|assignment| assignment.id.clone())

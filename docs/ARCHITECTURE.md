@@ -75,7 +75,7 @@ The Global Workspace is active in every organism cycle. It competes among the ac
 
 ## Performance self-model
 
-The self-model is updated after each cycle from measured behavior: cloud cycles, search/fetch attempts and completions, results, pages, accepted quotations, token use and sanitized tool-error categories. Search/fetch rates and unverified-cycle rate remain undefined when denominators are zero. It retains 32 recent observations and a cumulative summary, uses atomic writes and a backup recovery path, and is displayed by organism status. It is not a model of subjective experience, and self-declared confidence is not a self-model metric.
+The self-model is updated after each cycle from measured behavior: cloud cycles, search/fetch attempts and completions, results, pages, accepted quotations, token use and sanitized tool-error categories. Search/fetch rates and unverified-cycle rate remain undefined when denominators are zero. It retains 32 recent observations and a cumulative summary, uses atomic writes and a backup recovery path, and is displayed by organism status. It also tracks prediction error: each cycle records the rule-derived assessment confidence, and the summary accumulates `mean_calibration_error` against the binary observed outcome "at least one quotation was accepted" (invalid confidences are rejected at record time). This is an operational calibration proxy, not a predictive world model and not evidence for claim truth; model-declared confidence is still not used as a metric. It is not a model of subjective experience.
 
 ## Preregistered experiments
 

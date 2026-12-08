@@ -30,6 +30,11 @@ pub struct CycleMetrics {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub outcome: String,
+    /// Cycle confidence recorded at assessment time (0..=1). Used only as a
+    /// prediction-error/calibration proxy against whether the cycle ended
+    /// with accepted quotations; it is not a measure of truth.
+    #[serde(default)]
+    pub confidence: f64,
     #[serde(default)]
     pub experiment_id: String,
     #[serde(default)]
@@ -53,6 +58,15 @@ pub struct CapabilitySummary {
     pub accepted_quotes: u64,
     pub unverified_cycles: u64,
     pub unverified_rate: Option<f64>,
+    /// Calibration tracking: cycles with a recorded confidence and the
+    /// summed |confidence - observed| prediction error, where observed is
+    /// 1.0 when the cycle produced accepted quotations and 0.0 otherwise.
+    #[serde(default)]
+    pub calibration_cycles: u64,
+    #[serde(default)]
+    pub calibration_error_total: f64,
+    #[serde(default)]
+    pub mean_calibration_error: Option<f64>,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub classified_tool_errors: BTreeMap<String, u64>,
@@ -65,6 +79,22 @@ pub struct PerformanceSelfModel {
     pub updated_at_unix: u64,
     pub summary: CapabilitySummary,
     pub recent: Vec<CycleMetrics>,
+}
+
+impl CycleMetrics {
+    /// Absolute prediction error for this cycle: recorded confidence vs.
+    /// the binary observed outcome "at least one quotation was accepted".
+    /// Invalid confidences are treated as 0.0 here; `record_cycle` rejects
+    /// them before they can enter the accumulated summary.
+    pub fn prediction_error(&self) -> f64 {
+        let predicted = if self.confidence.is_finite() {
+            self.confidence.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let observed = if self.accepted_quotes > 0 { 1.0 } else { 0.0 };
+        (predicted - observed).abs()
+    }
 }
 
 impl Default for PerformanceSelfModel {
@@ -113,6 +143,9 @@ impl PerformanceSelfModel {
         }
         if metrics.completed_fetch_calls > metrics.fetch_attempts {
             return Err("completed fetches exceed attempted fetches".into());
+        }
+        if !metrics.confidence.is_finite() || !(0.0..=1.0).contains(&metrics.confidence) {
+            return Err("cycle confidence must be finite and within 0..=1".into());
         }
         if self.recent.iter().any(|item| item.cycle == metrics.cycle) {
             return Err(format!(
@@ -163,6 +196,8 @@ impl PerformanceSelfModel {
         if metrics.accepted_quotes == 0 {
             self.summary.unverified_cycles = self.summary.unverified_cycles.saturating_add(1);
         }
+        self.summary.calibration_cycles = self.summary.calibration_cycles.saturating_add(1);
+        self.summary.calibration_error_total += metrics.prediction_error();
         for category in &metrics.tool_errors {
             if valid_error_category(category) {
                 let entry = self
@@ -182,6 +217,8 @@ impl PerformanceSelfModel {
             self.summary.fetch_attempts,
         );
         self.summary.unverified_rate = ratio(self.summary.unverified_cycles, self.summary.cycles);
+        self.summary.mean_calibration_error = (self.summary.calibration_cycles > 0)
+            .then(|| self.summary.calibration_error_total / self.summary.calibration_cycles as f64);
         self.updated_at_unix = unix_now();
         self.recent.push(metrics);
         if self.recent.len() > RECENT_CYCLES {
@@ -302,6 +339,7 @@ mod tests {
             input_tokens: 100,
             output_tokens: 40,
             outcome: "partially_supported".into(),
+            confidence: 0.8,
             experiment_id: String::new(),
             experiment_group: String::new(),
             model_id: String::new(),
@@ -357,6 +395,38 @@ mod tests {
         let recovered = PerformanceSelfModel::load_recovering(&path, &backup).unwrap();
         assert_eq!(recovered.summary.cycles, 1);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prediction_error_and_calibration_accumulate() {
+        let mut model = PerformanceSelfModel::default();
+        assert_eq!(model.summary.mean_calibration_error, None);
+        let first = metrics(1);
+        assert!((first.prediction_error() - 0.2).abs() < 1e-12);
+        model.record_cycle(first).unwrap();
+        let mean = model.summary.mean_calibration_error.unwrap();
+        assert!((mean - 0.2).abs() < 1e-12);
+
+        let mut second = metrics(2);
+        second.accepted_quotes = 0;
+        second.confidence = 0.25;
+        assert!((second.prediction_error() - 0.25).abs() < 1e-12);
+        model.record_cycle(second).unwrap();
+        assert_eq!(model.summary.calibration_cycles, 2);
+        let mean = model.summary.mean_calibration_error.unwrap();
+        assert!((mean - 0.225).abs() < 1e-12);
+    }
+
+    #[test]
+    fn record_cycle_rejects_invalid_confidence() {
+        let mut model = PerformanceSelfModel::default();
+        let mut nan_cycle = metrics(1);
+        nan_cycle.confidence = f64::NAN;
+        assert!(model.record_cycle(nan_cycle).is_err());
+        let mut overconfident = metrics(1);
+        overconfident.confidence = 1.5;
+        assert!(model.record_cycle(overconfident).is_err());
+        assert_eq!(model.summary.cycles, 0);
     }
 
     #[test]
