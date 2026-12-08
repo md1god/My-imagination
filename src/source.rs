@@ -10,6 +10,14 @@ pub struct SourceRecord {
     pub locator: String,
     pub verified: bool,
     pub supports_claim: bool,
+    /// Publication date when a provider actually supplies one. `None` means
+    /// unknown; it is never inferred from fetch time or page content.
+    #[serde(default)]
+    pub published_at: Option<String>,
+    /// Character offset of the normalized quote inside the normalized
+    /// fetched page text, when the evidence filter computed it.
+    #[serde(default)]
+    pub quote_offset_chars: Option<usize>,
 }
 
 pub fn canonical_url(raw: &str) -> Option<String> {
@@ -149,6 +157,8 @@ mod tests {
                 locator: String::new(),
                 verified: true,
                 supports_claim: true,
+                published_at: None,
+                quote_offset_chars: None,
             },
             SourceRecord {
                 url: "https://a.org/x".into(),
@@ -158,6 +168,8 @@ mod tests {
                 locator: String::new(),
                 verified: true,
                 supports_claim: true,
+                published_at: None,
+                quote_offset_chars: None,
             },
             SourceRecord {
                 url: "https://b.org/y".into(),
@@ -167,6 +179,8 @@ mod tests {
                 locator: String::new(),
                 verified: true,
                 supports_claim: false,
+                published_at: None,
+                quote_offset_chars: None,
             },
         ];
         dedupe(&mut rs);

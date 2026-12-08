@@ -72,6 +72,8 @@ Environment (free-first model gateway; empty values are treated as unset):
   MD1_MAX_PARALLEL_AGENTS Parallel worker count for agents run, clamped 1..99 (default 8)
   MD1_AGENT_TIMEOUT_SECS Total cooperative queue timeout, clamped 5..3600 (default 600)
   MD1_AGENT_MAX_RETRIES Transient worker retries, clamped 0..2 (default 1)
+  MD1_SEMANTIC_VERIFICATION 0/false/off/no disables verifier judgments (default enabled)
+  MD1_VERIFIER_MODEL     Optional distinct free model ID for semantic judgments; unset reuses the cycle model (not independent)
 The OpenCode CLI receives only the existing OpenCode/OpenRouter credentials
 from the automation runner and runs with websearch/webfetch permissions only.
 It prefers OpenRouter :free IDs with zero input/output pricing, then eligible

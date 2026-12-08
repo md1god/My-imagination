@@ -9,6 +9,7 @@ use crate::semantic_memory::{
     jaccard, normalize_text, token_set, KnowledgeDraft, KnowledgeKind, SemanticMemory,
     VerificationStatus, UNSOURCED_MAX_CONFIDENCE, UNSOURCED_SOURCE,
 };
+use crate::semantic_verifier::{verify_claim, JudgmentLabel, ModelJudgment, SemanticVerification};
 use crate::source;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -30,6 +31,10 @@ pub struct Evidence {
     pub excerpt_or_note: String,
     pub supports_claim: bool,
     pub independently_verified: bool,
+    /// Character offset of the normalized quote in the normalized fetched
+    /// page; set only by the provenance filter for accepted evidence.
+    #[serde(default)]
+    pub quote_offset_chars: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -259,6 +264,142 @@ pub fn extract_json_object(text: &str) -> Option<Value> {
     serde_json::from_str(&text[start..=end]).ok()
 }
 
+const MAX_SEMANTIC_JUDGMENTS: usize = 4;
+
+fn semantic_verification_enabled() -> bool {
+    !matches!(
+        std::env::var("MD1_SEMANTIC_VERIFICATION")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "0" | "false" | "off" | "no"
+    )
+}
+
+fn verifier_model_override() -> Option<String> {
+    std::env::var("MD1_VERIFIER_MODEL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+/// Parse one verifier-model response. Unparsable responses become an
+/// explicit `unclear` judgment with zero confidence; nothing is invented.
+fn parse_semantic_judgment(model: &str, answer: &str) -> ModelJudgment {
+    let Some(parsed) = extract_json_object(answer) else {
+        return ModelJudgment {
+            model: model.to_string(),
+            label: JudgmentLabel::Unclear,
+            confidence: 0.0,
+            rationale: "verifier response was not a JSON object".to_string(),
+        };
+    };
+    let label = match parsed["label"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "entails" | "entail" | "supports" | "support" => JudgmentLabel::Entails,
+        "contradicts" | "contradict" | "refutes" | "refute" => JudgmentLabel::Contradicts,
+        _ => JudgmentLabel::Unclear,
+    };
+    let confidence = parsed["confidence"]
+        .as_f64()
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0.0, 1.0))
+        .unwrap_or(0.0);
+    ModelJudgment {
+        model: model.to_string(),
+        label,
+        confidence,
+        rationale: parsed["rationale"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(500)
+            .collect(),
+    }
+}
+
+fn collect_judgments_with_brain(
+    claim: &str,
+    records: &[crate::source::SourceRecord],
+    brain: &Brain,
+) -> Vec<ModelJudgment> {
+    let mut judgments = Vec::new();
+    for record in records
+        .iter()
+        .filter(|r| r.verified)
+        .take(MAX_SEMANTIC_JUDGMENTS)
+    {
+        let prompt = format!(
+            "You are an independent claim verifier. Claim: {claim}\nVerified quotation: {}\nSource: {}\nDecide only whether the quotation, in context, entails or contradicts the claim. Return STRICT JSON only: {{\"label\":\"entails|contradicts|unclear\",\"confidence\":0.0,\"rationale\":\"short\"}}. Do not invent facts; use unclear when the quotation does not settle the claim.",
+            record.quote, record.locator
+        );
+        judgments.push(match brain.research_with_search_limit(&prompt, 0) {
+            Ok(result) => parse_semantic_judgment(&result.model, &result.answer),
+            Err(error) => ModelJudgment {
+                model: brain.model().to_string(),
+                label: JudgmentLabel::Unclear,
+                confidence: 0.0,
+                rationale: format!(
+                    "verifier call failed: {}",
+                    error.chars().take(300).collect::<String>()
+                ),
+            },
+        });
+    }
+    judgments
+}
+
+/// Collect at most `MAX_SEMANTIC_JUDGMENTS` independent verifier judgments
+/// for provenance-verified sources. Returns no judgments when the cycle is
+/// offline or semantic verification is disabled. When `MD1_VERIFIER_MODEL`
+/// is configured, that model is used and failure to build it yields no
+/// judgments rather than silently reusing the research model; without an
+/// override the judgments come from the cycle's own brain and are therefore
+/// NOT independent of the researcher (documented in the rationale).
+fn collect_semantic_judgments(
+    claim: &str,
+    records: &[crate::source::SourceRecord],
+    main_brain: Option<&Brain>,
+) -> Vec<ModelJudgment> {
+    let Some(main_brain) = main_brain else {
+        return Vec::new();
+    };
+    if !semantic_verification_enabled() {
+        return Vec::new();
+    }
+    match verifier_model_override() {
+        Some(model) => match Brain::try_new_with_model_override(Some(&model)) {
+            Ok(Some(verifier)) => collect_judgments_with_brain(claim, records, &verifier),
+            _ => Vec::new(),
+        },
+        None => collect_judgments_with_brain(claim, records, main_brain),
+    }
+}
+
+/// Conservative semantic gate: it can only downgrade a positive outcome.
+/// `supported` from judges never upgrades an unverified/inconclusive cycle.
+fn apply_semantic_gate(
+    outcome: DiscoveryOutcome,
+    confidence: f64,
+    verification: &SemanticVerification,
+) -> (DiscoveryOutcome, f64) {
+    let positive = matches!(
+        outcome,
+        DiscoveryOutcome::Supported | DiscoveryOutcome::PartiallySupported
+    );
+    match verification.status.as_str() {
+        "contradicted" if positive => (DiscoveryOutcome::Inconclusive, confidence.min(0.3)),
+        "disputed" if positive => (outcome, confidence.min(0.55)),
+        _ => (outcome, confidence),
+    }
+}
+
 /// Chooses the next research question without repeating the previous one
 /// without cause. Falls back to deriving a falsification question from the
 /// latest record, or to the active goal when memory is empty.
@@ -296,6 +437,16 @@ pub struct DiscoveryReport {
     pub verified_sources: usize,
     pub independent_publishers: usize,
     pub claim_supported_quotes: usize,
+    #[serde(default)]
+    pub semantic_status: String,
+    #[serde(default)]
+    pub semantic_entailments: usize,
+    #[serde(default)]
+    pub semantic_contradictions: usize,
+    #[serde(default)]
+    pub semantic_unclear: usize,
+    #[serde(default)]
+    pub semantic_confidence: f64,
     pub confidence: f64,
     pub new_questions: Vec<String>,
     pub alternative_explanations: Vec<String>,
@@ -327,6 +478,7 @@ fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
                 excerpt_or_note: note,
                 supports_claim: supports,
                 independently_verified: false,
+                quote_offset_chars: None,
             })
         })
         .collect()
@@ -427,6 +579,9 @@ fn retain_search_result_evidence_with_stats(
             stats.quote_mismatch = stats.quote_mismatch.saturating_add(1);
             continue;
         }
+        item.quote_offset_chars = page_text
+            .find(&quote)
+            .map(|byte_index| page_text[..byte_index].chars().count());
 
         item.locator = canonical;
         if !page.title.trim().is_empty() {
@@ -572,8 +727,70 @@ pub fn explore(
         _ => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, false),
     };
 
-    let (outcome, mut rationale, confidence) =
+    let (mut outcome, mut rationale, mut confidence) =
         assess_outcome(&support, &counter, &question, search_backed);
+
+    // Source/provenance records, then conservative semantic verification.
+    // This runs before persistence so a contradicted/disputed verdict can
+    // only downgrade the outcome that is written to semantic memory.
+    let mut source_records: Vec<crate::source::SourceRecord> = support
+        .iter()
+        .chain(counter.iter())
+        .map(|e| crate::source::SourceRecord {
+            url: e.locator.clone(),
+            title: e.source.clone(),
+            publisher: crate::source::publisher_from_url(&e.locator),
+            quote: e.excerpt_or_note.clone(),
+            locator: e.locator.clone(),
+            verified: e.independently_verified,
+            supports_claim: e.supports_claim
+                && crate::source::lexical_claim_support(&hypothesis_claim, &e.excerpt_or_note),
+            published_at: None,
+            quote_offset_chars: e.quote_offset_chars,
+        })
+        .collect();
+    crate::source::dedupe(&mut source_records);
+    let verified_sources = source_records.iter().filter(|r| r.verified).count();
+    let independent_publishers = crate::source::independent_publishers(&source_records);
+    let claim_supported_quotes = source_records
+        .iter()
+        .filter(|r| {
+            r.verified
+                && r.supports_claim
+                && crate::source::lexical_claim_support(&hypothesis_claim, &r.quote)
+        })
+        .count();
+    let semantic_judgments = collect_semantic_judgments(&hypothesis_claim, &source_records, brain);
+    let semantic_verification =
+        verify_claim(&hypothesis_claim, &source_records, semantic_judgments);
+    let (gated_outcome, gated_confidence) =
+        apply_semantic_gate(outcome, confidence, &semantic_verification);
+    if gated_outcome != outcome {
+        rationale.push(format!(
+            "semantic_gate: outcome downgraded {0} -> {1} (status={2}); judicial agreement alone never upgrades an outcome",
+            outcome.label(),
+            gated_outcome.label(),
+            semantic_verification.status
+        ));
+    }
+    outcome = gated_outcome;
+    confidence = gated_confidence;
+    if verified_sources > 0 {
+        rationale.push(format!(
+            "source_provenance: verified_sources={} independent_publishers={} claim_supported_quotes={} (quote matched fetched page; lexical claim support is heuristic, not semantic proof)",
+            verified_sources, independent_publishers, claim_supported_quotes
+        ));
+    }
+    rationale.push(format!(
+        "semantic_verification: status={} entailments={} contradictions={} unclear={} confidence={:.3} verifier_model_configured={} warnings={:?}",
+        semantic_verification.status,
+        semantic_verification.entailment_count,
+        semantic_verification.contradiction_count,
+        semantic_verification.unclear_count,
+        semantic_verification.confidence,
+        verifier_model_override().is_some(),
+        semantic_verification.warnings
+    ));
 
     // Falsification attempt (explicit, never treated as proof by absence).
     if !used_cloud {
@@ -664,39 +881,6 @@ pub fn explore(
         }
     }
 
-    // Source/provenance verification summary (functional indicator, not truth proof).
-    let mut source_records: Vec<crate::source::SourceRecord> = support
-        .iter()
-        .chain(counter.iter())
-        .map(|e| crate::source::SourceRecord {
-            url: e.locator.clone(),
-            title: e.source.clone(),
-            publisher: crate::source::publisher_from_url(&e.locator),
-            quote: e.excerpt_or_note.clone(),
-            locator: e.locator.clone(),
-            verified: e.independently_verified,
-            supports_claim: e.supports_claim
-                && crate::source::lexical_claim_support(&hypothesis_claim, &e.excerpt_or_note),
-        })
-        .collect();
-    crate::source::dedupe(&mut source_records);
-    let verified_sources = source_records.iter().filter(|r| r.verified).count();
-    let independent_publishers = crate::source::independent_publishers(&source_records);
-    let claim_supported_quotes = source_records
-        .iter()
-        .filter(|r| {
-            r.verified
-                && r.supports_claim
-                && crate::source::lexical_claim_support(&hypothesis_claim, &r.quote)
-        })
-        .count();
-    if verified_sources > 0 {
-        rationale.push(format!(
-            "source_provenance: verified_sources={} independent_publishers={} claim_supported_quotes={} (quote matched fetched page; lexical claim support is heuristic, not semantic proof)",
-            verified_sources, independent_publishers, claim_supported_quotes
-        ));
-    }
-
     Ok(DiscoveryReport {
         question,
         hypothesis_claim,
@@ -716,6 +900,11 @@ pub fn explore(
         verified_sources,
         independent_publishers,
         claim_supported_quotes,
+        semantic_status: semantic_verification.status.clone(),
+        semantic_entailments: semantic_verification.entailment_count,
+        semantic_contradictions: semantic_verification.contradiction_count,
+        semantic_unclear: semantic_verification.unclear_count,
+        semantic_confidence: semantic_verification.confidence,
         confidence,
         new_questions,
         alternative_explanations: alternatives,
@@ -736,6 +925,7 @@ mod tests {
             excerpt_or_note: "test evidence".into(),
             supports_claim: supports,
             independently_verified: true,
+            quote_offset_chars: None,
         }
     }
 
@@ -770,6 +960,7 @@ mod tests {
             excerpt_or_note: "evidence note".into(),
             supports_claim: supports,
             independently_verified: false,
+            quote_offset_chars: None,
         }
     }
 
@@ -850,6 +1041,7 @@ mod tests {
                 excerpt_or_note: quote.into(),
                 supports_claim: true,
                 independently_verified: false,
+                quote_offset_chars: None,
             },
             Evidence {
                 source: "not searched".into(),
@@ -857,6 +1049,7 @@ mod tests {
                 excerpt_or_note: quote.into(),
                 supports_claim: true,
                 independently_verified: false,
+                quote_offset_chars: None,
             },
             Evidence {
                 source: "not fetched".into(),
@@ -864,6 +1057,7 @@ mod tests {
                 excerpt_or_note: quote.into(),
                 supports_claim: true,
                 independently_verified: false,
+                quote_offset_chars: None,
             },
             Evidence {
                 source: "short".into(),
@@ -871,6 +1065,7 @@ mod tests {
                 excerpt_or_note: "too short".into(),
                 supports_claim: true,
                 independently_verified: false,
+                quote_offset_chars: None,
             },
             Evidence {
                 source: "mismatch".into(),
@@ -879,6 +1074,7 @@ mod tests {
                     .into(),
                 supports_claim: true,
                 independently_verified: false,
+                quote_offset_chars: None,
             },
             Evidence {
                 source: "valid".into(),
@@ -886,12 +1082,14 @@ mod tests {
                 excerpt_or_note: quote.into(),
                 supports_claim: true,
                 independently_verified: false,
+                quote_offset_chars: None,
             },
         ];
 
         let (accepted, stats) =
             retain_search_result_evidence_with_stats(items, &searched, &fetched);
         assert_eq!(accepted.len(), 1);
+        assert_eq!(accepted[0].quote_offset_chars, Some(0));
         assert_eq!(stats.candidates, 6);
         assert_eq!(stats.invalid_https_url, 1);
         assert_eq!(stats.not_in_search_results, 1);
@@ -922,6 +1120,7 @@ mod tests {
             excerpt_or_note: quote.into(),
             supports_claim: true,
             independently_verified: false,
+            quote_offset_chars: None,
         };
         let accepted = retain_search_result_evidence(vec![evidence], &returned, &fetched);
         assert_eq!(accepted.len(), 1);
@@ -1026,6 +1225,67 @@ mod tests {
         let chosen = choose_question(&memory, "السؤال الأول المفتوح؟", "هدف");
         assert_eq!(chosen, "السؤال الثاني المفتوح؟");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn semantic_judgment_parser_never_invents_entailment() {
+        let entails = parse_semantic_judgment(
+            "m1",
+            "{\"label\":\"entails\",\"confidence\":0.8,\"rationale\":\"quote states it\"}",
+        );
+        assert_eq!(entails.label, JudgmentLabel::Entails);
+        assert_eq!(entails.confidence, 0.8);
+        let contradicts = parse_semantic_judgment(
+            "m1",
+            "{\"label\":\"contradicts\",\"confidence\":0.7,\"rationale\":\"opposite\"}",
+        );
+        assert_eq!(contradicts.label, JudgmentLabel::Contradicts);
+        let invalid = parse_semantic_judgment("m1", "not json at all");
+        assert_eq!(invalid.label, JudgmentLabel::Unclear);
+        assert_eq!(invalid.confidence, 0.0);
+        let bad_confidence =
+            parse_semantic_judgment("m1", "{\"label\":\"entails\",\"confidence\":\"high\"}");
+        assert_eq!(bad_confidence.confidence, 0.0);
+    }
+
+    fn fake_verification(status: &str) -> SemanticVerification {
+        SemanticVerification {
+            claim: "claim".into(),
+            verified_source_count: 2,
+            independent_publisher_count: 2,
+            entailment_count: 0,
+            contradiction_count: 0,
+            unclear_count: 0,
+            confidence: 0.0,
+            status: status.into(),
+            judgments: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn semantic_gate_only_downgrades_never_upgrades() {
+        let (outcome, confidence) = apply_semantic_gate(
+            DiscoveryOutcome::PartiallySupported,
+            0.55,
+            &fake_verification("contradicted"),
+        );
+        assert_eq!(outcome, DiscoveryOutcome::Inconclusive);
+        assert_eq!(confidence, 0.3);
+        let (outcome, confidence) = apply_semantic_gate(
+            DiscoveryOutcome::Unverified,
+            0.1,
+            &fake_verification("supported"),
+        );
+        assert_eq!(outcome, DiscoveryOutcome::Unverified);
+        assert_eq!(confidence, 0.1);
+        let (outcome, confidence) = apply_semantic_gate(
+            DiscoveryOutcome::PartiallySupported,
+            0.8,
+            &fake_verification("disputed"),
+        );
+        assert_eq!(outcome, DiscoveryOutcome::PartiallySupported);
+        assert_eq!(confidence, 0.55);
     }
 
     #[test]

@@ -22,6 +22,8 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Source provenance hardening (canonical HTTPS URL, quote-page match, dedup, independent publisher count) + lexical claim-support heuristic (`src/source.rs`).
 - [x] Bounded real per-agent execution path with shared queue and configurable parallel workers (`agents run [n<=99] [goal]`, isolated prompt per role, JSONL run log; offline-safe). Not evidence of 99 minds.
 - [x] Conservative multi-model semantic verdict ledger with disagreement preservation, contradiction detection and independent-publisher gate (`src/semantic_verifier.rs`).
+- [x] Semantic verifier wired into the discovery cycle before persistence: bounded verifier judgments over provenance-verified quotes, downgrade-only gate (`contradicted`/`disputed`), `MD1_VERIFIER_MODEL`/`MD1_SEMANTIC_VERIFICATION` controls, and report fields (`semantic_status`, entailment/contradiction/unclear counts, confidence). Independent only when a distinct verifier model is configured.
+- [x] Source records carry quote offset in the normalized fetched page and an unknown-aware `published_at` field (no date is invented when the gateway supplies none).
 
 ## Current verification status
 
@@ -40,8 +42,8 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Exact quote-to-fetched-page matching.
 - [x] Failed tool-call telemetry and redacted error categories.
 - [x] Quote-provenance rejection diagnostics with no rejected page/quote text retained.
-- [ ] Canonical source records including publisher, publication date and paragraph/locator.
-- [ ] Source deduplication and independence scoring.
+- [ ] Canonical source records including publisher, publication date and paragraph/locator. (Publisher, canonical locator and normalized quote offset are implemented; publication date stays unknown when the gateway supplies none.)
+- [x] Source deduplication and independence scoring.
 - [x] Independent claim/quotation verification gate (operational multi-model judgments; not a proof of truth).
 - [ ] Counter-evidence search policies and multi-source synthesis.
 

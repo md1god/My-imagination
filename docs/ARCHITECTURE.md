@@ -17,8 +17,8 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 | council | 33-council / 99-role logical registry |
 | scheduler | Deterministic role routing |
 | task | Task lifecycle and planning contract |
-| discovery | Hypotheses, counter-evidence, evidence provenance, source/publisher counts, lexical claim-support heuristic, conservative verdicts |
-| source | Canonical HTTPS normalization, quote-page match, dedup, independent publisher counting |
+| discovery | Hypotheses, counter-evidence, evidence provenance, source/publisher counts, lexical claim-support heuristic, wired semantic-verifier gate (downgrade-only, pre-persistence), conservative verdicts |
+| source | Canonical HTTPS normalization, quote-page match, quote offset in normalized page text, dedup, independent publisher counting, unknown-aware `published_at` |
 | agent_runtime | Bounded shared queue with 1-99 independent calls, configurable worker pool, isolated prompts, ordered JSONL telemetry; no self-modification |
 | evaluation | Evidence and discovery-quality metrics |
 | audit | Append-only JSONL audit events |
@@ -58,7 +58,7 @@ Rust-based, evidence-first research runtime with bounded operational autonomy. T
 7. Persist provisional findings with conservative confidence and verification status.
 8. Update performance metrics, reflect, and choose the next question.
 
-Quote matching establishes provenance of the text only; it does not independently verify semantic interpretation or prove the claim. A missing counter-example is not proof.
+Quote matching establishes provenance of the text only; it does not independently verify semantic interpretation or prove the claim. A missing counter-example is not proof. After provenance acceptance and before persistence, the cycle collects up to four verifier judgments (`entails`/`contradicts`/`unclear`) over verified quotations and applies `apply_semantic_gate`: `contradicted` downgrades a positive outcome to `inconclusive` (confidence capped at 0.3), `disputed` caps confidence at 0.55, and `supported` never upgrades an outcome. Judgments are independent only when `MD1_VERIFIER_MODEL` names a different model; otherwise the cycle model is reused and this is recorded in the rationale (`verifier_model_configured=false`).
 
 ## Persistence
 
@@ -105,7 +105,7 @@ The analyzer measures binary cycle success for one preregistered metric and uses
 - The 99 agents are role records and can now become up to 99 bounded queued calls; they are not 99 independent persistent minds. Cancellation, provider-level per-request cancellation and adaptive retries remain future work.
 - The worker queue is thread-based and bounded, not an async distributed scheduler; GitHub runners remain ephemeral.
 - Semantic retrieval is lexical/Jaccard, not embeddings or a production knowledge graph.
-- Quote provenance is checked and semantic judgments are aggregated conservatively; embedding-based entailment, temporal consistency, adversarial source testing and a second independent verifier service remain unfinished.
+- Quote provenance is checked and semantic judgments are aggregated conservatively and wired into discovery as a downgrade-only gate; embedding-based entailment, temporal consistency, adversarial source testing and a genuinely independent second verifier model remain unfinished unless `MD1_VERIFIER_MODEL` is configured. Publication dates are not supplied by the current gateway results and stay unknown (`published_at: null`) rather than being inferred.
 - Live web-tool success has not yet been demonstrated consistently with the current free OpenRouter model or the custom primary research agent. The gateway records failed attempts and does not promote them to evidence.
 - There is no autonomous SFT/LoRA/DPO training pipeline or candidate promotion flow.
 - The experiment framework is implemented and tested, but no baseline/candidate experiment has yet collected a sample or produced a real result.

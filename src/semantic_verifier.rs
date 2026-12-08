@@ -126,6 +126,8 @@ mod tests {
             locator: url.into(),
             verified: true,
             supports_claim: true,
+            published_at: None,
+            quote_offset_chars: None,
         }
     }
     fn judgment(model: &str, label: JudgmentLabel) -> ModelJudgment {
