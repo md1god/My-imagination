@@ -45,6 +45,8 @@ Commands:
                          Gate discovery-quality metrics against a baseline (exit 1 = rejected)
   evolve candidate-check <candidate-dir> <artifact-dir>
                          Run isolated offline checks and rollback the candidate on failure
+  evolve candidate-generate <goal> <output-dir>
+                         Generate an untrusted proposal outside the checkout (never applies it)
   experiment preregister <id> <metric> <direction> <baseline-free-model> <candidate-free-model> <hypothesis>
                          Register a randomized, read-only model comparison
   experiment analyze <id>
@@ -68,6 +70,8 @@ Environment (free-first model gateway; empty values are treated as unset):
   MD1_MAX_SEARCHES_PER_CYCLE Search/fetch page cap, clamped 0..5 (default 3)
   MD1_DAILY_TOKEN_BUDGET Daily token budget; 0 disables cloud calls (default 12000)
   MD1_MAX_PARALLEL_AGENTS Parallel worker count for agents run, clamped 1..99 (default 8)
+  MD1_AGENT_TIMEOUT_SECS Total cooperative queue timeout, clamped 5..3600 (default 600)
+  MD1_AGENT_MAX_RETRIES Transient worker retries, clamped 0..2 (default 1)
 The OpenCode CLI receives only the existing OpenCode/OpenRouter credentials
 from the automation runner and runs with websearch/webfetch permissions only.
 It prefers OpenRouter :free IDs with zero input/output pricing, then eligible
@@ -234,8 +238,28 @@ fn main() {
                     _ => Err("usage: evolve candidate-check <candidate-dir> <artifact-dir>".into()),
                 }
             }
+            Some("candidate-generate") => {
+                let goal = args.get(3);
+                let output = args.get(4);
+                match (goal, output) {
+                    (Some(goal), Some(output)) => candidate_sandbox::generate_candidate(
+                        goal,
+                        std::path::Path::new(output),
+                        None,
+                    )
+                    .map(|proposal| {
+                        println!(
+                            "candidate-generated patch_extracted={} applied={} output={}",
+                            proposal.patch_extracted,
+                            proposal.applied,
+                            output
+                        );
+                    }),
+                    _ => Err("usage: evolve candidate-generate <goal> <output-dir>".into()),
+                }
+            }
             _ => Err(
-                "أمر evolve غير معروف. الاستخدام: evolve assess|assess-discovery|candidate-check ..."
+                "أمر evolve غير معروف. الاستخدام: evolve assess|assess-discovery|candidate-check|candidate-generate ..."
                     .into(),
             ),
         },

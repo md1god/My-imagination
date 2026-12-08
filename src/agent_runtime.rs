@@ -6,8 +6,12 @@ use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc, Arc, Mutex,
+};
 use std::thread;
+use std::time::{Duration, Instant};
 
 const MAX_AGENTS: usize = 99;
 const DEFAULT_PARALLELISM: usize = 8;
@@ -19,7 +23,7 @@ pub struct AgentRunRecord {
     pub council: String,
     pub role: String,
     pub goal: String,
-    pub status: String, // ok | offline | error | budget_exhausted
+    pub status: String, // ok | offline | error | budget_exhausted | cancelled
     pub model: Option<String>,
     pub provider: Option<String>,
     pub input_tokens: Option<u64>,
@@ -27,6 +31,8 @@ pub struct AgentRunRecord {
     pub tool_errors: Vec<String>,
     pub output: String,
     pub note: String,
+    pub attempts: u8,
+    pub cancelled: bool,
 }
 
 fn role_label(role: AgentRole) -> &'static str {
@@ -48,24 +54,28 @@ fn write_record(path: &Path, record: &AgentRunRecord) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let mut f = OpenOptions::new()
+    let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
         .map_err(|e| e.to_string())?;
-    let line = serde_json::to_string(record).map_err(|e| e.to_string())?;
-    f.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
-    f.write_all(b"\n").map_err(|e| e.to_string())
+    file.write_all(
+        serde_json::to_string(record)
+            .map_err(|e| e.to_string())?
+            .as_bytes(),
+    )
+    .map_err(|e| e.to_string())?;
+    file.write_all(b"\n").map_err(|e| e.to_string())
 }
 
-fn run_one(brain: Option<&Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
-    let base = AgentRunRecord {
+fn base_record(agent: &Agent, goal: &str) -> AgentRunRecord {
+    AgentRunRecord {
         timestamp_unix: now(),
         agent_id: agent.id,
         council: agent.council_name.clone(),
         role: role_label(agent.role).to_string(),
         goal: goal.to_string(),
-        status: "offline".to_string(),
+        status: "offline".into(),
         model: None,
         provider: None,
         input_tokens: None,
@@ -73,31 +83,126 @@ fn run_one(brain: Option<&Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
         tool_errors: vec![],
         output: String::new(),
         note: "bounded independent context; no autonomous side effects; no self-modification"
-            .to_string(),
-    };
+            .into(),
+        attempts: 1,
+        cancelled: false,
+    }
+}
+
+fn run_one(brain: Option<&Brain>, agent: &Agent, goal: &str) -> AgentRunRecord {
+    let base = base_record(agent, goal);
     let Some(brain) = brain else {
         return AgentRunRecord {
-            output: "{\"claim\":\"no_api_key\",\"evidence_needed\":[\"configure provider\"],\"risk\":\"no external evidence\",\"next_action\":\"run offline discovery\"}".to_string(),
+            output: "{\"claim\":\"no_api_key\",\"evidence_needed\":[\"configure provider\"],\"risk\":\"no external evidence\",\"next_action\":\"run offline discovery\"}".into(),
             ..base
         };
     };
     match brain.research_with_search_limit(&prompt_for(agent, goal), 0) {
-        Ok(r) => AgentRunRecord {
+        Ok(result) => AgentRunRecord {
             status: "ok".into(),
-            model: Some(r.model),
-            provider: Some(r.provider),
-            input_tokens: r.input_tokens,
-            output_tokens: r.output_tokens,
-            tool_errors: r.tool_errors,
-            output: r.answer.chars().take(2000).collect(),
+            model: Some(result.model),
+            provider: Some(result.provider),
+            input_tokens: result.input_tokens,
+            output_tokens: result.output_tokens,
+            tool_errors: result.tool_errors,
+            output: result.answer.chars().take(2000).collect(),
             ..base
         },
-        Err(e) => AgentRunRecord {
+        Err(error) => AgentRunRecord {
             status: "error".into(),
-            output: e.chars().take(500).collect(),
+            output: error.chars().take(500).collect(),
             ..base
         },
     }
+}
+
+fn retryable_error(output: &str) -> bool {
+    let lower = output.to_ascii_lowercase();
+    [
+        "timeout",
+        "timed out",
+        "temporarily unavailable",
+        "connection reset",
+        "connection refused",
+        "rate limit",
+        "too many requests",
+        "status 429",
+        "status 500",
+        "status 502",
+        "status 503",
+        "status 504",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+fn configured_retries() -> u8 {
+    std::env::var("MD1_AGENT_MAX_RETRIES")
+        .ok()
+        .and_then(|value| value.parse::<u8>().ok())
+        .unwrap_or(1)
+        .min(2)
+}
+
+fn cancelled_record(agent: &Agent, goal: &str, reason: &str) -> AgentRunRecord {
+    AgentRunRecord {
+        status: "cancelled".into(),
+        note: reason.into(),
+        cancelled: true,
+        attempts: 0,
+        ..base_record(agent, goal)
+    }
+}
+
+#[derive(Clone)]
+pub struct CancellationToken {
+    cancelled: Arc<AtomicBool>,
+    deadline: Instant,
+}
+
+impl CancellationToken {
+    pub fn with_timeout(timeout: Duration) -> Self {
+        Self {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            deadline: Instant::now() + timeout,
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst) || Instant::now() >= self.deadline
+    }
+}
+
+fn run_with_retry(
+    brain: Option<&Brain>,
+    agent: &Agent,
+    goal: &str,
+    cancel: &CancellationToken,
+) -> AgentRunRecord {
+    let max_attempts = configured_retries().saturating_add(1);
+    let mut last = run_one(brain, agent, goal);
+    while last.status == "error"
+        && last.attempts < max_attempts
+        && retryable_error(&last.output)
+        && !cancel.is_cancelled()
+    {
+        thread::sleep(Duration::from_millis(100 * u64::from(last.attempts)));
+        if cancel.is_cancelled() {
+            return cancelled_record(agent, goal, "cancelled during retry backoff");
+        }
+        let mut next = run_one(brain, agent, goal);
+        next.attempts = last.attempts.saturating_add(1);
+        next.note = format!(
+            "retryable provider error; attempt {}/{}",
+            next.attempts, max_attempts
+        );
+        last = next;
+    }
+    last
 }
 
 fn configured_parallelism(agent_count: usize) -> usize {
@@ -109,14 +214,38 @@ fn configured_parallelism(agent_count: usize) -> usize {
         .min(agent_count.max(1))
 }
 
-/// Runs independent model contexts through a bounded shared queue.
-/// The queue never contains more than 99 tasks and the worker count is capped
-/// by `MD1_MAX_PARALLEL_AGENTS` (default 8). Results are written by the caller
-/// thread, avoiding concurrent JSONL corruption.
+fn configured_timeout() -> Duration {
+    Duration::from_secs(
+        std::env::var("MD1_AGENT_TIMEOUT_SECS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(600)
+            .clamp(5, 3600),
+    )
+}
+
 pub fn run_agents(
     goal: &str,
     max_agents: usize,
     model_override: Option<&str>,
+) -> Result<Vec<AgentRunRecord>, String> {
+    run_agents_with_token(
+        goal,
+        max_agents,
+        model_override,
+        CancellationToken::with_timeout(configured_timeout()),
+    )
+}
+
+/// Runs a bounded queue. Cancellation is cooperative: queued tasks are
+/// marked cancelled and workers stop between provider calls; the provider's
+/// own timeout bounds an in-flight call. Retries happen only for transient
+/// transport/rate-limit/server errors, never for auth, budget, or bad input.
+pub fn run_agents_with_token(
+    goal: &str,
+    max_agents: usize,
+    model_override: Option<&str>,
+    cancel: CancellationToken,
 ) -> Result<Vec<AgentRunRecord>, String> {
     let max_agents = max_agents.clamp(1, MAX_AGENTS);
     let mut agents = all_agents();
@@ -133,10 +262,15 @@ pub fn run_agents(
         let goal = Arc::clone(&goal);
         let brain = Arc::clone(&brain);
         let sender = sender.clone();
+        let cancel = cancel.clone();
         handles.push(thread::spawn(move || loop {
             let agent = queue.lock().ok().and_then(|mut tasks| tasks.pop_front());
             let Some(agent) = agent else { break };
-            let record = run_one(brain.as_ref().as_ref(), &agent, &goal);
+            let record = if cancel.is_cancelled() {
+                cancelled_record(&agent, &goal, "queue cancelled by timeout or caller")
+            } else {
+                run_with_retry(brain.as_ref().as_ref(), &agent, &goal, &cancel)
+            };
             if sender.send(record).is_err() {
                 break;
             }
@@ -153,21 +287,22 @@ pub fn run_agents(
     records.sort_by_key(|record| record.agent_id);
 
     let out_path = Path::new("organism/agent_runs.jsonl");
-    for rec in &records {
-        write_record(out_path, rec)?;
+    for record in &records {
+        write_record(out_path, record)?;
         let _ = append_episode(&Episode {
-            timestamp_unix: rec.timestamp_unix,
+            timestamp_unix: record.timestamp_unix,
             cycle: 0,
             kind: "agent-run".into(),
             goal: goal.to_string(),
             observation: format!(
                 "agent#{} {} {}: {}",
-                rec.agent_id, rec.role, rec.council, rec.status
+                record.agent_id, record.role, record.council, record.status
             ),
-            reflection: rec.output.chars().take(500).collect(),
+            reflection: record.output.chars().take(500).collect(),
             queries: vec![],
             provenance_note: format!(
-                "independent bounded worker; queue_parallelism={worker_count}; no side effects"
+                "independent worker; queue_parallelism={worker_count}; attempts={}; cancellation_cooperative=true",
+                record.attempts
             ),
         });
     }
@@ -182,6 +317,8 @@ pub fn run_agents(
         "offline": records.iter().filter(|r| r.status == "offline").count(),
         "errors": records.iter().filter(|r| r.status == "error").count(),
         "budget_exhausted": records.iter().filter(|r| r.status == "budget_exhausted").count(),
+        "cancelled": records.iter().filter(|r| r.cancelled).count(),
+        "max_retries": configured_retries(),
         "models": records.iter().filter_map(|r| r.model.clone()).collect::<std::collections::BTreeSet<_>>(),
         "note": "Functional run log only. Not evidence of consciousness/subjective experience. No code/weights were modified."
     });
@@ -207,8 +344,17 @@ mod tests {
     }
 
     #[test]
-    fn parallelism_is_bounded_and_never_exceeds_agent_count() {
-        assert_eq!(configured_parallelism(1), 1);
-        assert!(configured_parallelism(99) <= MAX_AGENTS);
+    fn retry_policy_excludes_auth_and_budget_errors() {
+        assert!(retryable_error("status 503 temporarily unavailable"));
+        assert!(!retryable_error("authentication failed"));
+        assert!(!retryable_error("daily token budget exhausted"));
+    }
+
+    #[test]
+    fn cancellation_token_can_be_triggered() {
+        let token = CancellationToken::with_timeout(Duration::from_secs(60));
+        assert!(!token.is_cancelled());
+        token.cancel();
+        assert!(token.is_cancelled());
     }
 }

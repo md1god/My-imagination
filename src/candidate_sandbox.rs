@@ -1,10 +1,10 @@
-//! Disposable candidate workspace evaluator.
+//! Disposable candidate workspace evaluator and proposal generator.
 //!
-//! The evaluator never promotes a candidate or writes to the repository's
-//! `main`. It snapshots the candidate directory, runs locked offline checks,
-//! and restores the snapshot when a check fails. The failed workspace is kept
-//! beside the artifact directory for diagnosis.
+//! Generated diffs are untrusted text. They are never applied or promoted by
+//! this module; a separate evaluator snapshots a disposable checkout and
+//! restores it after failed gates.
 
+use crate::brain::Brain;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -21,6 +21,77 @@ pub struct SandboxReport {
     pub promoted: bool,
     pub commands: Vec<String>,
     pub failure: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CandidateProposal {
+    pub goal: String,
+    pub model: Option<String>,
+    pub provider: Option<String>,
+    pub proposal: String,
+    pub patch_extracted: bool,
+    pub applied: bool,
+    pub note: String,
+}
+
+fn active_checkout() -> Result<std::path::PathBuf, String> {
+    std::env::current_dir().map_err(|e| e.to_string())
+}
+
+fn is_inside(path: &Path, parent: &Path) -> bool {
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let parent = parent
+        .canonicalize()
+        .unwrap_or_else(|_| parent.to_path_buf());
+    path == parent || path.starts_with(parent)
+}
+
+/// Generate an untrusted proposal in a directory outside the active checkout.
+/// It saves text and an extracted diff only; it never applies, executes or
+/// promotes the model output.
+pub fn generate_candidate(
+    goal: &str,
+    output_dir: &Path,
+    model_override: Option<&str>,
+) -> Result<CandidateProposal, String> {
+    let checkout = active_checkout()?;
+    if is_inside(output_dir, &checkout) {
+        return Err("candidate output must be outside the active repository".into());
+    }
+    fs::create_dir_all(output_dir).map_err(|e| e.to_string())?;
+    let brain = Brain::try_new_with_model_override(model_override)?.ok_or_else(|| {
+        "no provider configured; candidate generation requires a model".to_string()
+    })?;
+    let prompt = format!(
+        "You are a code-improvement proposer. Goal: {goal}. Return a minimal unified diff in a ```diff block plus a short risk analysis. Do not change dependencies, secrets, permissions, deployment, or claim consciousness. The diff is untrusted and will not be applied automatically."
+    );
+    let result = brain.research_with_search_limit(&prompt, 0)?;
+    let proposal = result.answer.chars().take(20_000).collect::<String>();
+    let patch = proposal
+        .split("```diff")
+        .nth(1)
+        .and_then(|block| block.split("```").next())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let patch_extracted = !patch.is_empty();
+    fs::write(output_dir.join("proposal.txt"), &proposal).map_err(|e| e.to_string())?;
+    fs::write(output_dir.join("candidate.patch"), patch).map_err(|e| e.to_string())?;
+    let report = CandidateProposal {
+        goal: goal.to_string(),
+        model: Some(result.model),
+        provider: Some(result.provider),
+        proposal,
+        patch_extracted,
+        applied: false,
+        note: "untrusted proposal only; no patch application, execution, promotion, weight update, or consciousness claim".into(),
+    };
+    fs::write(
+        output_dir.join("proposal.json"),
+        serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(report)
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
@@ -64,7 +135,6 @@ fn run_check(candidate: &Path, args: &[&str]) -> Result<(), String> {
 }
 
 /// Evaluate a candidate in place and restore it after any failed gate.
-/// `candidate` must be a directory separate from the repository checkout.
 pub fn evaluate(candidate: &Path, artifact_dir: &Path) -> Result<SandboxReport, String> {
     if !candidate.is_dir() || !candidate.join("Cargo.toml").is_file() {
         return Err("candidate must be a Rust workspace containing Cargo.toml".into());
@@ -121,9 +191,16 @@ pub fn evaluate(candidate: &Path, artifact_dir: &Path) -> Result<SandboxReport, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn rejects_active_checkout() {
         let here = std::env::current_dir().unwrap();
         assert!(evaluate(&here, Path::new("target/sandbox-test")).is_err());
+    }
+
+    #[test]
+    fn generator_rejects_output_inside_checkout() {
+        let here = std::env::current_dir().unwrap();
+        assert!(generate_candidate("test", &here.join("target"), None).is_err());
     }
 }

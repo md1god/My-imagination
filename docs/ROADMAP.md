@@ -56,7 +56,7 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 - [x] Logical 99-role registry and deterministic routing.
 - [x] Bounded threaded task queue with configurable worker count and deterministic result ordering.
-- [ ] Cancellation and provider-aware retries.
+- [x] Cooperative cancellation with deadline, cancelled-result telemetry, and provider-aware transient retries.
 - [x] Actual model calls for separate queued role contexts (Explorer, Analyst and Verifier prompts).
 - [x] Isolated prompt context, token accounting, disagreement preservation and worker telemetry.
 - [ ] Benchmark a small worker pool against provider quotas before scaling to 99.
@@ -73,13 +73,14 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 
 ## Stage 5 — Safe self-improvement and continuous operation
 
-- [ ] Candidate generation by a model in an isolated temporary workspace.
+- [x] Untrusted model proposal/diff generation outside the active checkout; never applies or executes the proposal.
 - [x] Candidate sandbox evaluator with snapshot, locked offline gates and automatic rollback on failure; no promotion.
 - [x] Immutable rollback snapshot and manifest in the manual candidate review workflow.
 - [x] Docker/network-isolated baseline/candidate validation workflow; no repository secrets or write token enter the test container.
 - [x] Format/build/locked-test evaluation and baseline-vs-candidate scorecards.
 - [ ] Run the candidate workflow against an actual candidate SHA and verify the artifact bundle.
 - [ ] Candidate generation and a structured promotion mechanism; automatic promotion/push to main remains disabled.
+- [ ] SFT/LoRA/DPO training runner with licensed dataset, held-out evaluation, checkpoint rollback and resource budget.
 - [ ] Managed scheduler with graceful shutdown, health checks, bounded resource budgets and monitoring.
 - [ ] Human approval for publishing, messaging, deletion, purchases, deployment and permission changes.
 
