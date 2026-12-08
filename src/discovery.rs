@@ -536,9 +536,17 @@ fn parse_evidence_list(items: &Value, supports: bool) -> Vec<Evidence> {
 
 fn parse_evidence_field(parsed: &Value, supports: bool) -> Vec<Evidence> {
     let keys: &[&str] = if supports {
-        &["supporting_evidence", "supporting_sources", "supporting_quotes"]
+        &[
+            "supporting_evidence",
+            "supporting_sources",
+            "supporting_quotes",
+        ]
     } else {
-        &["counter_evidence", "contradicting_evidence", "counter_sources"]
+        &[
+            "counter_evidence",
+            "contradicting_evidence",
+            "counter_sources",
+        ]
     };
     keys.iter()
         .find_map(|key| parsed[*key].as_array())
@@ -796,7 +804,7 @@ pub fn explore(
                         result.answer.chars().count()
                     );
                     (Vec::new(), Vec::new(), Vec::new(), Vec::new(), true, false)
-                },
+                }
             }
         }
         _ => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, false),
@@ -1188,7 +1196,9 @@ mod tests {
         assert_eq!(evidence.len(), 1);
         assert_eq!(evidence[0].source, "Example source");
         assert_eq!(evidence[0].locator, "https://example.org/paper");
-        assert!(evidence[0].excerpt_or_note.starts_with("A verbatim quotation"));
+        assert!(evidence[0]
+            .excerpt_or_note
+            .starts_with("A verbatim quotation"));
         assert!(evidence[0].supports_claim);
     }
 
