@@ -30,6 +30,8 @@ pub struct SemanticVerification {
     pub independent_publisher_count: usize,
     #[serde(default)]
     pub distinct_model_count: usize,
+    #[serde(default)]
+    pub entailing_model_count: usize,
     pub entailment_count: usize,
     pub contradiction_count: usize,
     pub unclear_count: usize,
@@ -56,6 +58,13 @@ pub fn verify_claim(
         .filter(|model| !model.is_empty())
         .collect();
     let distinct_model_count = distinct_models.len();
+    let entailing_models: BTreeSet<String> = judgments
+        .iter()
+        .filter(|j| j.label == JudgmentLabel::Entails)
+        .map(|j| j.model.trim().to_ascii_lowercase())
+        .filter(|model| !model.is_empty())
+        .collect();
+    let entailing_model_count = entailing_models.len();
     let entailment_count = judgments
         .iter()
         .filter(|j| j.label == JudgmentLabel::Entails)
@@ -72,7 +81,7 @@ pub fn verify_claim(
     if publishers < 2 {
         warnings.push("استقلال ناشرين غير كافٍ للتحقق متعدد المصادر".into());
     }
-    if distinct_model_count < 2 {
+    if entailing_model_count < 2 {
         warnings.push(
             "يلزم نموذجان مختلفان على الأقل؛ تكرار أحكام النموذج نفسه لا يصنع تحققًا مستقلًا".into(),
         );
@@ -103,7 +112,7 @@ pub fn verify_claim(
         (confidence_sum / entailment_count as f64)
             * (publishers.min(2) as f64 / 2.0)
             * (verified.len().min(2) as f64 / 2.0)
-            * (distinct_model_count.min(2) as f64 / 2.0)
+            * (entailing_model_count.min(2) as f64 / 2.0)
     };
     let status = if contradiction_count > 0 && entailment_count > 0 {
         "disputed"
@@ -112,7 +121,7 @@ pub fn verify_claim(
     } else if entailment_count >= 2
         && verified.len() >= 2
         && publishers >= 2
-        && distinct_model_count >= 2
+        && entailing_model_count >= 2
     {
         "supported"
     } else {
@@ -123,6 +132,7 @@ pub fn verify_claim(
         verified_source_count: verified.len(),
         independent_publisher_count: publishers,
         distinct_model_count,
+        entailing_model_count,
         entailment_count,
         contradiction_count,
         unclear_count,
@@ -172,6 +182,7 @@ mod tests {
         assert_eq!(result.status, "supported");
         assert_eq!(result.independent_publisher_count, 2);
         assert_eq!(result.distinct_model_count, 2);
+        assert_eq!(result.entailing_model_count, 2);
     }
 
     #[test]
@@ -186,11 +197,28 @@ mod tests {
         );
         assert_eq!(result.entailment_count, 2);
         assert_eq!(result.distinct_model_count, 1);
+        assert_eq!(result.entailing_model_count, 1);
         assert_eq!(result.status, "insufficient-evidence");
         assert!(result
             .warnings
             .iter()
             .any(|w| w.contains("نموذجان مختلفان")));
+    }
+
+    #[test]
+    fn a_second_model_that_only_says_unclear_does_not_create_support() {
+        let result = verify_claim(
+            "claim",
+            &[source("https://a.example/x"), source("https://b.example/y")],
+            vec![
+                judgment("model-a", JudgmentLabel::Entails),
+                judgment("model-a", JudgmentLabel::Entails),
+                judgment("model-b", JudgmentLabel::Unclear),
+            ],
+        );
+        assert_eq!(result.distinct_model_count, 2);
+        assert_eq!(result.entailing_model_count, 1);
+        assert_eq!(result.status, "insufficient-evidence");
     }
 
     #[test]
