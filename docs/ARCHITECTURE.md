@@ -142,3 +142,8 @@ The OpenRouter catalogue parser now returns all eligible `:free` models with zer
 Live run #24 completed 3 searches (25 results) and fetched one page, but returned zero parsed evidence candidates; two fetch attempts failed (`forbidden`/unclassified). The parser now accepts common schema aliases for evidence arrays and fields (`supporting_sources`, `quote`, `excerpt`, `source_url`, `locator`, etc.) while preserving the exact provenance gates: HTTPS URL must be a returned search result, page must have been fetched, and the quote must match fetched text after whitespace normalization. New diagnostics report JSON parse success and candidate counts without logging raw model output.
 
 OpenRouter documents its free variants as rate-limited (typically 50 requests/day and 20 requests/minute for an unfunded free account). A 99-worker pool therefore needs a persisted multi-day queue; 99 independent model calls in one day cannot be assumed under this quota.
+
+
+## Structured response recovery
+
+Run #27 successfully invoked the free OpenRouter research model and completed web-search/web-fetch, but the 2,835-character response could not be parsed by the former first-brace/last-brace JSON extractor. No quotation candidates were accepted and the persistence validator correctly blocked the write. `extract_json_object` now scans candidate object starts with a JSON deserializer, prefers an object containing the discovery schema, and tolerates preambles/Markdown fences without relaxing evidence provenance. The evidence-array selector also prefers a non-empty alias over an empty primary array. Regression tests cover malformed preambles, braces inside strings, fenced JSON, and alias precedence.
