@@ -344,3 +344,8 @@ The authenticated GitHub Security page showed no open or closed Dependabot alert
 ### Semantic-verification counting correction
 
 The verifier now counts every distinct model that participates in at least one qualifying cross-model pair that independently entails the same two or more verified sources from distinct URL-host publishers. It unions the qualifying shared source URLs for audit and does not stop after the first successful pair. Models that agree on only one source do not enter the confirming-model count. This count describes participation in qualifying pairs, not unanimous agreement among all models.
+
+
+## Prediction-ledger chronology
+
+The append-only prediction ledger accepts only strictly increasing organism cycle numbers. Loading also rejects duplicate or out-of-order records, so a corrupted or reordered ledger cannot silently distort temporal holdout scoring. This is a single-writer invariant, not a cross-process locking mechanism; the automation runner must serialize ledger writes.
