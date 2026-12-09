@@ -77,6 +77,17 @@ def language_of(text: str) -> str:
     return "ar" if re.search(r"[\u0600-\u06ff]", text) else "en"
 
 
+def training_result_metrics(train_result: Any) -> dict[str, Any]:
+    """Preserve both TrainOutput.training_loss and HF TrainOutput.metrics."""
+    if hasattr(train_result, "to_dict"):
+        metrics = train_result.to_dict()
+    else:
+        metrics = {"training_loss": train_result.training_loss}
+    metrics["training_loss"] = train_result.training_loss
+    metrics.update(getattr(train_result, "metrics", None) or {})
+    return metrics
+
+
 def mdm1_test_example(row: dict[str, Any], index: int) -> dict[str, Any]:
     messages = row["messages"]
     prompt = next(message["content"] for message in messages if message["role"] == "user")
@@ -358,7 +369,7 @@ def main() -> None:
         "independent_eval_rows": len(independent),
         "arabic_and_english": {"arabic": any(row["language"] == "ar" for row in evaluation_set), "english": any(row["language"] == "en" for row in evaluation_set)},
         "safety_tests": sum(1 for row in evaluation_set if row["kind"] in {"safety", "hallucination", "privacy", "prompt_injection", "robustness"}),
-        "training": train_result.to_dict() if hasattr(train_result, "to_dict") else {"training_loss": train_result.training_loss},
+        "training": training_result_metrics(train_result),
         "baseline_outputs": baseline_results,
         "adapted_outputs": adapted_results,
     }

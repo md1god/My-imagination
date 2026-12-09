@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from lora_eval_utils import compare_results, paired_bootstrap, read_jsonl, score_example, sha256_dir, verify_dataset
+from train_lora_eval import training_result_metrics
 
 
 def row(source, question, answer):
@@ -74,6 +75,20 @@ class EvaluationUtilsTest(unittest.TestCase):
         self.assertFalse(report["candidate_for_human_review"])
         self.assertFalse(report["adoption"])
         self.assertTrue(report["human_approval_required"])
+
+    def test_training_result_metrics_preserves_trainer_metrics(self):
+        class Result:
+            training_loss = 2.666
+            metrics = {"train_runtime": 29.65, "train_loss": 2.666, "train_samples_per_second": 3.372}
+
+            def to_dict(self):
+                return {"training_loss": self.training_loss}
+
+        metrics = training_result_metrics(Result())
+        self.assertEqual(metrics["train_runtime"], 29.65)
+        self.assertEqual(metrics["train_loss"], 2.666)
+        self.assertEqual(metrics["train_samples_per_second"], 3.372)
+        self.assertEqual(metrics["training_loss"], 2.666)
 
     def test_checkpoint_digest_changes_when_any_file_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
