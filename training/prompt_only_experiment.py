@@ -196,7 +196,7 @@ def main() -> None:
         "consciousness_claim": False,
         "checkpoint_changes": False,
         "provenance": {"dataset_dir": str(dataset_dir.resolve()), "independent_eval_sha256": sha256_file(args.independent_eval), "validation_eval_sha256": sha256_file(args.validation_eval), "git_commit": os.environ.get("GIT_COMMIT", ""), "source_disjoint": True},
-        "resource_usage": {"elapsed_seconds": time.monotonic() - started, "device": model.device, "gpu_type": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None, "gpu_count": torch.cuda.device_count() if torch.cuda.is_available() else 0},
+        "resource_usage": {"elapsed_seconds": time.monotonic() - started, "device": str(model.device), "gpu_type": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None, "gpu_count": torch.cuda.device_count() if torch.cuda.is_available() else 0},
     }
     out.mkdir(parents=True, exist_ok=False)
     (out / "prompt-experiment.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
