@@ -168,6 +168,8 @@ def verify_output_citations(output: str, source_urls: list[str]) -> list[str]:
         url = match.group(2).rstrip(".,;:!?)]}\"'")
         if marker < 1 or marker > len(allowed):
             errors.append(f"invented_citation_marker:{marker}")
+        elif url != allowed[marker - 1]:
+            errors.append(f"citation_marker_url_mismatch:{marker}")
         if url not in allowed:
             errors.append(f"invented_citation_url:{url[:120]}")
     return errors

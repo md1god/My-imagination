@@ -46,6 +46,10 @@ class RagRetrievalTest(unittest.TestCase):
     def test_output_citations_require_real_marker_and_url(self):
         allowed = ["https://mdm1.org/apps/a.html", "https://mdm1.org/apps/b.html"]
         self.assertEqual(verify_output_citations("[1] Source: https://mdm1.org/apps/a.html", allowed), [])
+        self.assertEqual(
+            verify_output_citations("[2] Source: https://mdm1.org/apps/a.html", allowed),
+            ["citation_marker_url_mismatch:2"],
+        )
         errors = verify_output_citations("[3] Source: https://mdm1.org/apps/c.html [1] Source: https://www.google.com/x", allowed)
         self.assertTrue(any(item.startswith("invented_citation_marker") for item in errors))
         self.assertEqual(sum(item.startswith("invented_citation_url") for item in errors), 2)

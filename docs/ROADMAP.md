@@ -353,3 +353,11 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 - [x] Fix E0282 with an explicit `Vec<PredictionRecord>` type and replace both literal backslash-n fixture suffixes with actual JSONL newline escapes; local formatting and all 140 tests pass (13 semantic-memory, 7 prediction).
 - [x] Verified Rust Actions after the repair: run 48041184899 passed on `2d084bd`; preceding run 48040468415 failed before tests with E0282 and is resolved.
 - [ ] Keep prediction-ledger writes single-writer; the monotonicity guard is not an inter-process lock.
+
+
+## RAG citation marker binding — 2026-12-09
+
+- [x] Require explicit citation marker `[n]` to point to the URL at index `n`, not merely any URL in the retrieved-source allowlist.
+- [x] Add a regression assertion for a valid-but-misindexed source URL.
+- [x] Local gates pass: `cargo fmt --all --check`, 159 locked Rust tests, and all 16 Python training tests.
+- [ ] Extend semantic checks to verify claim-to-source entailment and live source freshness; current marker/URL validation is structural only. The conditional RAG experiment remains rejected; no model weights or adapter were adopted.

@@ -371,3 +371,8 @@ The verifier now counts every distinct model that participates in at least one q
 ## Prediction-ledger chronology
 
 The append-only prediction ledger accepts only strictly increasing organism cycle numbers. Loading also rejects duplicate or out-of-order records, so a corrupted or reordered ledger cannot silently distort temporal holdout scoring. This is a single-writer invariant, not a cross-process locking mechanism; the automation runner must serialize ledger writes. The latest CI failure was caused by inference of `Vec<_>` in the loader after inspecting the previous record; it now declares `Vec<PredictionRecord>`. The duplicate/out-of-order fixtures also now write actual newline separators instead of a literal backslash-n. After those fixes, local `cargo fmt --all --check` and `cargo test --locked` pass: 140 total, including 7 prediction and 13 semantic-memory tests. Actions run 48041184899 passed on repair commit `2d084bd`.
+
+
+## RAG citation marker binding — 2026-12-09
+
+`verify_output_citations` now checks that `[n] Source: URL` uses the URL at position `n` in the retrieved-source list, in addition to rejecting unknown markers and URLs. A regression case covers a valid URL paired with the wrong marker. Local verification passed all 159 locked Rust tests, formatting, and all 16 Python training tests. This is citation-format and source-list validation only; it does not test whether a source entails the generated claim, and the conditional RAG candidate remains rejected with no weight or adapter adoption.

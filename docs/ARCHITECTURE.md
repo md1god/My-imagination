@@ -288,3 +288,8 @@ For every pair of distinct model identities, the semantic verifier intersects th
 - Prediction records are append-ordered by strictly increasing organism cycle number. Both append and load reject duplicate or backward cycle numbers, preserving the temporal meaning of the holdout split; malformed ordering fails closed rather than silently producing a misleading score.
 - The ledger is a single-writer runtime artifact. The ordering check is not a cross-process lock; concurrent writers must be serialized by the runner.
 - The loader explicitly types its record vector as `Vec<PredictionRecord>` so the ordering check compiles; newline fixtures now contain actual JSONL record separators. Local gates pass after this fix (140 total tests, including 7 prediction tests); Actions run 48041184899 passed on `2d084bd`.
+
+
+## RAG citation marker binding — 2026-12-09
+
+The output checker requires each explicit `[n] Source: URL` citation to match both an allowed retrieved URL and the URL at index `n`. A regression test rejects a URL that is allowed at a different index. This does not inspect live URL contents or verify that a source entails a generated claim. Local checks passed: `cargo fmt --all --check`, `cargo test --locked` (159 tests), and all 16 Python training tests; the RAG experiment itself was not rerun, and its candidate remains unadopted.
