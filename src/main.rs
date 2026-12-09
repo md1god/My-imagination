@@ -16,6 +16,7 @@ mod identity;
 mod memory;
 mod organism;
 mod prediction;
+mod safe_agent;
 mod scheduler;
 mod seed;
 mod self_model;
@@ -59,6 +60,7 @@ Commands:
   evolve skill-propose <name> <summary...> Record an unapplied skill proposal (human approval required)
   evolve skill-list        List recorded skill proposals
                          Generate an untrusted proposal outside the checkout (never applies it)
+  safe-agent run [goal]  Run a bounded in-memory agent (allowlisted pure tools; no external effects)
   experiment preregister <id> <metric> <direction> <baseline-free-model> <candidate-free-model> <hypothesis>
                          Register a randomized, read-only model comparison
   experiment analyze <id>
@@ -127,6 +129,18 @@ fn main() {
                 run_seed()
             }
         }
+        "safe-agent" => match args.get(2).map(String::as_str).unwrap_or("run") {
+            "run" => {
+                let goal = args.iter().skip(3).cloned().collect::<Vec<_>>().join(" ");
+                let goal = if goal.trim().is_empty() {
+                    "demonstrate bounded safe self-steps".to_string()
+                } else {
+                    goal
+                };
+                safe_agent::run_demo(&goal)
+            }
+            _ => Err("safe-agent supports: run [goal]".into()),
+        },
         "organism" => match args.get(2).map(String::as_str).unwrap_or("status") {
             "status" => organism::status(),
             "reflect" => organism::reflect(),

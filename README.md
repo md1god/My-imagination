@@ -22,6 +22,8 @@
 - **مؤشرات وظيفية (`organism bench`)**: تقرير دون اتصال يجمع مدى/زمن البث، أثر إزالة مدخل الذاكرة من المنافسة الحتمية، نجاح استرجاع سؤال مفتوح، ومعايرة Brier من سجل التنبؤات، في `organism/functional_benchmark.json`. لكل مؤشر صف في جدول `indicators` يحمل النظريّة المستوحاة، والتوقع المُعلَن مسبقًا، والقيمة المرصودة، وحكمًا صريحًا `pass`/`fail`/`undefined` (المجهول عند غياب المقام لا يُعدّ نجاحًا). مؤشرات تشغيلية فقط، ليست دليل وعي أو تجربة شعورية. للفحص السريع لحالة الملفات المستمرة استخدم `organism health` (يتحقق من تحميل الحالة والذاكرة والself-model وسجل التنبؤات ومساحة العمل، ويخرج برمز غير صفري عند فشل أي مكوّن).
 - **Performance self-model**: قياس البحث والجلب والاقتباسات والرموز ومعدلات النجاح والأخطاء الفعلية، مع snapshot ونسخة استرداد في `organism/self_model.json` و`.bak`. لا يرفع الفضول أو الثقة تلقائيًا. ويفصل بين ثقة النتيجة بعد فحص الأدلة واحتمال التنبؤ قبل الدورة. سجل `organism/predictions.jsonl` يحتفظ بتوقع احتمال قبول اقتباس واحد على الأقل قبل البحث والنتيجة المرصودة بعده، ويعرض Brier score مقارنة بخط أساس ثابت 0.5؛ هذا قياس تنبؤ تشغيلي محدود، وليس قياسًا لصحة الادعاء أو الوعي.
 - **تجارب مسجلة مسبقًا**: مقارنة baseline/candidate بنموذجين مجانيين عبر تعيين عشوائي لكل دورة، مع سجل JSONL مستقل وتحليل Fisher exact ثنائي الطرف؛ العينة أقل من 5 لكل مجموعة تعطي "غير حاسم". لا تُعدّل الشيفرة أو الأوزان.
+- **وكيل ذاتي الخطوات داخل حدود آمنة**: `safe-agent run [goal]`. يسمح فقط بأدوات حساب/ذاكرة مؤقتة محدودة؛ يرفض shell/filesystem/network/send/publish/payment/self-modification/weight_update، يطلب الموافقة للحالات الحساسة، يفرض حدود الخطوات/الأدوات/الذاكرة/الوقت/المخرجات، يسجل كل فعل، ويعيد rollback الداخلي. أمر `safe-agent run` الحالي يشغّل demo محليًا محددًا، لا نموذجًا خارجيًا ولا تدريبًا ولا وعيًا.
+- **تدريب LoRA وتقييم محدود**: `training/train_lora_eval.py`. يتحقق من base model مرخّص Apache-2.0 وrevision مثبتة، checkpoint جديد بلا overwrite، بيانات مرخّصة source-disjoint + provenance + secrets/PII scan، وفحص held-out + independently authored Arabic + English + accuracy + hallucination + safety + privacy + injection + perturbation. يقارن baseline/adapted تحت نفس الشروط، bootstrap 95% CIs، no safety regression، checkpoint SHA-256، rollback `disable_adapter` + original immutable checkpoint، resource caps، no paid fallback. `adoption=false`, `human_approval_required=true`. الاختبارات الخالصة لا تعني GPU run؛ لا يُدّعى اعتماد checkpoint.
 - **بوابة تطور وrollback**: `evolve candidate-check` ينسخ المرشح إلى artifact rollback، ويشغل `cargo fmt` و`cargo test --locked --offline` بعد إزالة مفاتيح المزود، ثم يستعيد المرشح تلقائيًا عند الفشل. لا يروج أي شيء إلى `main`. يرفض أي مرشح داخل الـcheckout النشط (بما فيه المسارات النسبية)، ويتخطى الروابط الرمزية عند النسخ حتى لا يهرب الـsnapshot خارج المرشح، ويكتب `manifest-*.json` صريحًا بـ`promoted=false` و`requires_human_approval=true`.
 - **تحقق دلالي (مربوط بدورة الاكتشاف)**: بعد مطابقة الاقتباس وقبل الحفظ، تطلب الدورة أحكام `entails/contradicts/unclear` (بحد أقصى 4 مصادر موثقة) من نموذج المدقق، وتجمعها `semantic_verifier` مع حفظ الخلاف واشتراط مصدرين موثقين من ناشرين مستقلين لحالة `supported` الداخلية. البوابة تخفّض النتيجة فقط (`contradicted` ← `inconclusive`، و`disputed` بسقف ثقة 0.55) ولا ترفع نتيجة أبدًا. الحكم مستقل فعلًا فقط عند ضبط `MD1_VERIFIER_MODEL` على نموذج مختلف؛ بدونه يعاد استخدام نموذج الدورة ويُوثَّق ذلك في `rationale`. الإجماع ليس برهانًا. يمكن إيقافه بـ`MD1_SEMANTIC_VERIFICATION=0`. يتلقى المدقق أيضًا سياق صفحة محيطيًا محدودًا (±240 حرفًا حول الاقتباس في النص المُطبّع) بعد التحقق أن السياق يحتوي الاقتباس الأساسي؛ وعند غياب سياق مكتمل يُفضَّل حكم `unclear`.
 - **مولّد مرشحين داخل sandbox**: `evolve candidate-generate` يطلب proposal/diff غير موثوق من المزود ويحفظه خارج checkout الحالي كـ`proposal.json` و`candidate.patch`، لكنه لا يطبق patch ولا ينفذ الكود. يمر المرشح المنفصل لاحقًا عبر `candidate-check`.
@@ -80,6 +82,7 @@ cargo run -- organism status
 cargo run -- organism reflect
 cargo run -- organism corrections
 cargo run -- organism learn
+cargo run -- safe-agent run "test bounded safe steps"
 ```
 
 بعد إصلاح مسار `agents run`، يجب أن تنجح بوابة CI الحالية في مرحلتي `cargo fmt --all --check` و`cargo test --locked`. يشغّل الأمر استدعاءات مستقلة عبر طابور bounded؛ `n=99` يعني 99 مهمة فعلية عند توافر المزود، وليس 99 ذوات أو دليل وعي، ولا يحدّث أوزان نموذج.
@@ -89,6 +92,19 @@ cargo run -- organism learn
 cargo run --release -- evolve candidate-check /tmp/my-candidate organism/candidate-artifacts
 ```
 يُحفظ snapshot وreport والنسخة الفاشلة للتشخيص، ويُستعاد المرشح عند فشل أي بوابة. لا توجد خطوة promotion تلقائية.
+
+### تدريب LoRA محدود + تقييم مستقل
+
+```bash
+python training/train_lora_eval.py \
+  --dataset-dir /path/to/MDM1.org/training/lora-faq-ar \
+  --out /new/checkpoints/qwen25-mdm1-v1 \
+  --run-id qwen25-mdm1-v1 \
+  --max-steps 100 --max-runtime-seconds 900 \
+  --max-train-rows 256 --max-eval-rows 32
+```
+
+النموذج الافتراضي `Qwen/Qwen2.5-0.5B-Instruct`، revision مثبتة `7ae557604adf67be50417f59c2c2f167def9a775`, license **Apache-2.0** (verified model card + LICENSE). البيانات تحمل `Licensed source owned by OpenCode`؛ لا يُخترع اسم ترخيص آخر. `independent_eval` الافتراضي `training/eval_independent_ar_en.jsonl`. ملف الإخراج يجب ألا يكون موجودًا. لا `save_strategy="checkpoint"` overwrite، لا paid fallback، لا auto adoption، لا push/deploy. تُحفظ `evaluation.json`, `rollback.json`, `provenance.json`, `run-config.json`, `checkpoint.sha256`, adapter checkpoint جديد. **التحقق المحلي للأجزاء الخالصة لا يعني تنفيذ GPU.**
 
 لتشغيل دورة مجانية عبر OpenCode:
 

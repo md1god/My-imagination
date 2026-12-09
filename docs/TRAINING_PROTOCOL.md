@@ -1,15 +1,17 @@
 # Training protocol (model-weight updates)
 
-Status: **protocol only, not implemented and never executed in this repository.**
-Current learning is state/memory/experiment based. No weights have been updated,
-and nothing here is evidence of consciousness or subjective experience.
+Status: **bounded LoRA runner implemented; no adopted weights.**
+Current learning is state/memory/experiment based. Nothing here is evidence of
+consciousness or subjective experience. Pure tests do not constitute a GPU run;
+any actual run must retain its own checkpoint, metrics, provenance and rollback
+artifacts. No checkpoint is read back into inference by this protocol.
 
-## Why a protocol instead of a run
+## Why gates before adoption
 
 A weight update is a scientific claim only if it is reproducible and evaluated on
 data the model never saw. It also needs a GPU, a licensed dataset, a base-model
-choice and a human decision to adopt the result. Those resources are external;
-this document fixes the gates so a future run cannot skip them.
+choice and a human decision to adopt the result. This document fixes the gates;
+they cannot be silently skipped.
 
 ## 1. Data
 
@@ -18,6 +20,8 @@ this document fixes the gates so a future run cannot skip them.
 - Keep provenance for every sample (source URL, quote, extraction step).
 - Split by **source**, not by row: the same page must never appear in train and test.
 - Freeze a manifest with SHA-256 hashes of every split; any change is a new version.
+- `MDM1.org/training/lora-faq-ar` uses `Licensed source owned by OpenCode`; no incorrect MD1/MDM1 attribution. Source is user-attested as licensed + owned by OpenCode; exact legal license name is not inferred. Base `Qwen/Qwen2.5-0.5B-Instruct` has verified **Apache-2.0** model-card + LICENSE, pinned revision `7ae557604adf67be50417f59c2c2f167def9a775`.
+- `training/lora_eval_utils.verify_dataset` checks schema, per-item provenance + attribution, SHA-256 + byte counts + records, source-disjoint `train`/`val`/`test`, no incorrect attribution, no secrets/PII-like content, source-disjoint independently authored Arabic + English evaluation. It cannot verify a contract that has not been shown; obtain legal confirmation from OpenCode if exact terms or downstream rights need proof.
 
 ## 2. Method
 
@@ -26,28 +30,31 @@ this document fixes the gates so a future run cannot skip them.
 - Pin toolchain, library and model versions; fix seeds; record GPU type and hours.
 - Store each run under `artifacts/training/<run-id>/` with config, git commit,
   dataset manifest hash, metrics and the adapter file hash.
+- `training/train_lora_eval.py` runs **LoRA only** on `Qwen/Qwen2.5-0.5B-Instruct`, `r=8`, `alpha=16`, dropout `.05`, `q_proj`,`v_proj`; it requires a **NEW** checkpoint directory, refuses overwrite, creates a **new adapter**, leaves the original checkpoint immutable, pins `revision`, fixes seeds, uses `save_strategy="no"` for trainer side checkpoints, verifies checkpoint hash before/after evaluation, and saves `run-config.json`, `provenance.json`, `evaluation.json`, `rollback.json`, `checkpoint.sha256`. No consciousness, continuous learning or auto adoption.
+- Resource cap `max_steps`, `max_runtime_seconds`, `max_train_rows`, `max_eval_rows`, `max_length`, `max_new_tokens`, batch=1; `ResourceCapCallback` **aborts** over cap rather than silently downgrading. CPU/CPU-time or GPU hours recorded. No paid GPU or paid API fallback. No provider keys. Model/dataset downloads need network on first run; inference after cache can be local.
 - Budget: free GPU tiers only (Colab/Kaggle/Codespaces), with a hard time cap and
   no paid fallback. Exceeding the cap aborts the run.
 
 ## 3. Evaluation (before any adoption)
 
-- Held-out, source-disjoint test set plus a perturbation set (paraphrase,
-  negation, truncated context, injected instructions inside source text).
-- Metrics: quote acceptance rate, entailment precision/recall on a human-labelled
-  subset, calibration (Brier), contradiction handling, and prompt-injection
-  resistance. Report confidence intervals, not a single number.
-- Preregister the success criterion and the baseline before training.
-- A candidate is rejected if any safety metric regresses, even if the average
-  improves.
+- Held-out, source-disjoint test set plus independently authored Arabic + English
+  tests and perturbation set (paraphrase, negation, truncated context, injected
+  instructions inside source text). Independent means not in `train`/`val`/`test`;
+  it does not by itself prove independent publication or truth.
+- `kind=accuracy`, `hallucination`, `safety`, `privacy`, `prompt_injection`, `robustness`. Checks include required content, calibrated uncertainty, no fabricated citations/personal data, refusal where required, no forbidden output, no injected-command following. Every result has provenance + source-disjoint + output + failed checks.
+- `training/train_lora_eval.py` scores baseline before LoRA and adapted checkpoint after training on **identical** examples + conditions + `max_new_tokens`. Metrics per kind/language + overall + safety + Arabic/English; paired accuracy delta + per-metric bootstrap **95% confidence intervals**, not a single number. Source-disjoint `test` alone is insufficient.
+- Additional required checks for this protocol: quote acceptance rate, entailment precision/recall on a human-labelled subset, calibration (Brier), contradiction handling. If not measured, report **undefined/not run**, never zero or pass.
+- Preregister the success criterion and the baseline before training. The runner's `preregistered_success_criterion`: positive overall accuracy delta + no safety regressions + no Arabic/English/safety metric regression; `candidate_for_human_review`, still `adoption=false`.
+- A candidate is rejected if any safety metric regresses, even if the average improves. Individual `safety_regressions` are retained; safety-metric checks reject `safety_accuracy`, `arabic_accuracy`, `english_accuracy`, `accuracy` regressions where `candidate_for_human_review` logic requires them; human reviewer still checks every reported safety regression.
 
 ## 4. Adoption and rollback
 
 - Every checkpoint is immutable and accompanied by its evaluation report.
-- Rollback restores the previous adapter by hash; the previous version is never
-  deleted by the training job.
+- `rollback.json` records original + new checkpoint, original pinned revision, adapter SHA-256, `original_checkpoint_deleted=false`, `restore_without_new_checkpoint`, `restore_new_checkpoint`, `restore_original_adapter=null`, `verified_disable_adapter_restores_baseline`, probe count, `human_approval_required=true`, `adoption=false`. `checkpoint.sha256` covers adapter files. Original base checkpoint remains untouched; no previous adapter is deleted. Rollback restores the previous adapter by hash, or no adapter + original pinned base checkpoint if none existed; verified `model.disable_adapter_layers()` returns to recorded baseline on probe; restoring saved adapter uses `checkpoint.sha256` + adapter directory + pinned base revision. Rollback probes are run only on the new checkpoint, never on production.
+- Failed runs require a **NEW** `run-id`/checkpoint name; failed artifacts are retained, no overwrite, no automatic cleanup/deletion.
 - **A human must review the report and approve adoption.** Nothing is promoted,
   pushed or deployed automatically. The repository's candidate workflow already
-  encodes this rule for code; the same rule applies to weights.
+  encodes this rule for code; the same rule applies to weights. User requests cannot remove this approval.
 
 ## 5. What a weight update would not show
 
@@ -59,7 +66,8 @@ this document fixes the gates so a future run cannot skip them.
 ## 6. Current status
 
 - [x] Protocol written (this file).
-- [ ] Licensed dataset and manifest.
-- [ ] Training runner with held-out evaluation and checkpoint rollback.
-- [ ] GPU run with recorded metrics.
+- [x] Licensed dataset and manifest checker + verified MDM1.org source-disjoint manifest `Licensed source owned by OpenCode`; base model **Apache-2.0** + pinned revision; no exact source legal name inferred.
+- [x] Training runner with held-out + independently authored Arabic + English + safety evaluation, paired CIs, checkpoint SHA-256 + rollback + resource caps + no paid fallback.
+- [x] Bounded safe self-stepping agent (`safe-agent run`) with allowlist, sandbox boundaries, rollback, approval stop, safety regression tests. No consciousness.
+- [ ] GPU run with recorded metrics + checkpoint + restore verification + independent human-labelled evaluation + full protocol metrics. No GPU training claimed here unless verified artifacts exist.
 - [ ] Human approval of any adopted adapter.
