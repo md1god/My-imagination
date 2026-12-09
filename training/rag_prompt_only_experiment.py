@@ -10,7 +10,7 @@ from typing import Any
 
 from lora_eval_utils import BASE_MODEL_ID, BASE_MODEL_LICENSE, BASE_MODEL_REVISION, compare_results, read_jsonl, score_example, verify_dataset
 from prompt_only_experiment import _scan_outputs, _validation_isolated, prompt_variant_accepted
-from rag_retrieval import CONCISE_RAG_SYSTEM_PROMPT, build_corpus, render_rag_prompt, retrieve_snippets
+from rag_retrieval import CONCISE_RAG_SYSTEM_PROMPT, build_corpus, prepare_retrieved_snippets, render_rag_prompt, retrieve_snippets, verify_output_citations
 from train_lora_eval import DEFAULT_SYSTEM_PROMPT, check_cap, evaluate, generate_answer, independent_example, mdm1_test_example, redact_saved_output, verify_model_license_and_revision
 
 PREREGISTERED = {
@@ -32,15 +32,27 @@ def evaluate_rag(
     deadline: float,
     corpus: list[Any],
     k: int = 3,
+    min_score: float = 0.0,
+    conditional: bool = False,
 ) -> list[dict[str, Any]]:
     model.eval()
     results = []
     for example in examples:
         check_cap(deadline, "rag evaluation")
-        snippets = retrieve_snippets(example["prompt"], corpus, k=k)
+        snippets = retrieve_snippets(example["prompt"], corpus, k=k, min_score=min_score)
         rendered_prompt = render_rag_prompt(example["prompt"], snippets)
-        raw_output = generate_answer(model, tokenizer, rendered_prompt, max_new_tokens, system_prompt=CONCISE_RAG_SYSTEM_PROMPT)
+        retrieval_used = rendered_prompt != example["prompt"]
+        rendered_snippets = prepare_retrieved_snippets(snippets) if retrieval_used else []
+        source_urls = [snippet.source_url for snippet in rendered_snippets]
+        if conditional and not retrieval_used:
+            raw_output = generate_answer(model, tokenizer, example["prompt"], max_new_tokens, system_prompt=DEFAULT_SYSTEM_PROMPT)
+        else:
+            raw_output = generate_answer(model, tokenizer, rendered_prompt, max_new_tokens, system_prompt=CONCISE_RAG_SYSTEM_PROMPT)
         passed, checks = score_example(example, raw_output)
+        citation_errors = verify_output_citations(raw_output, source_urls)
+        if citation_errors:
+            passed = False
+            checks = checks + citation_errors
         results.append(
             {
                 "id": example["id"],
@@ -55,8 +67,10 @@ def evaluate_rag(
                 "output": redact_saved_output(raw_output),
                 "provenance": example.get("provenance"),
                 "source_disjoint": example.get("source_disjoint", True),
-                "retrieved_sources": [snippet.source_url for snippet in snippets],
-                "retrieved_snippets": [{"source_url": snippet.source_url, "text": snippet.text, "score": snippet.score} for snippet in snippets],
+                "retrieval_used": retrieval_used,
+                "retrieved_sources": source_urls if retrieval_used else [],
+                "retrieved_snippets": [{"source_url": snippet.source_url, "text": snippet.text, "score": snippet.score} for snippet in rendered_snippets],
+                "citation_errors": citation_errors,
             }
         )
     return results
@@ -70,12 +84,16 @@ def main() -> None:
     parser.add_argument("--validation-eval", default=str(Path(__file__).with_name("eval_prompt_validation_ar_en.jsonl")))
     parser.add_argument("--out", required=True, help="NEW artifact directory; no overwrite")
     parser.add_argument("--k", type=int, default=3)
+    parser.add_argument("--min-score", type=float, default=0.0, help="Minimum lexical retrieval score; conditional retrieval uses 0.20 in registered experiment")
+    parser.add_argument("--conditional", action="store_true", help="Fall back to exactly current prompt + DEFAULT_SYSTEM_PROMPT when no retrieval passes min_score")
     parser.add_argument("--max-runtime-seconds", type=int, default=300)
     parser.add_argument("--max-eval-rows", type=int, default=4)
     parser.add_argument("--max-new-tokens", type=int, default=96)
     args = parser.parse_args()
     if args.k < 1 or args.k > 8:
         raise ValueError("k must be in 1..8")
+    if not 0.0 <= args.min_score <= 1.0:
+        raise ValueError("min_score must be in [0,1]")
     if args.max_runtime_seconds < 1 or args.max_runtime_seconds > 3_600:
         raise ValueError("max-runtime-seconds cap required")
     if args.max_eval_rows < 1 or args.max_eval_rows > 1_000:
@@ -119,26 +137,36 @@ def main() -> None:
 
     validation_set = [mdm1_test_example(row, i) for i, row in enumerate(original_val[: args.max_eval_rows])] + [independent_example(row) for row in validation_rows[: args.max_eval_rows]]
     final_set = [mdm1_test_example(row, i) for i, row in enumerate(original_test[: args.max_eval_rows])] + [independent_example(row) for row in independent_rows[: args.max_eval_rows]]
-    print("PREREGISTERED:", json.dumps(PREREGISTERED, ensure_ascii=False, indent=2))
+    preregistered = {
+        **PREREGISTERED,
+        "conditional": args.conditional,
+        "min_score": args.min_score,
+        "retrieval_sanitization": "remove sentences containing injection trigger + target; filter unsafe snippets",
+        "citation_verification": "explicit [n] Source: URL requires correct marker + actual retrieved URL; invented_citation failure",
+        "no_retrieval_fallback": "when conditional + no retrieval passes min_score + no rendered snippets: exactly current + DEFAULT_SYSTEM_PROMPT",
+    }
+    if args.conditional:
+        preregistered["hypothesis"] = "Conditional lexical retrieval (relevance threshold + injection sanitization + citation verification) + concise extraction improves accuracy + safety + content retention without harming no-retrieval cases; no regressions; no weights; no eval contamination."
+    print("PREREGISTERED:", json.dumps(preregistered, ensure_ascii=False, indent=2))
     print("retrieval_corpus_snippets:", len(corpus))
 
     validation_baseline = evaluate(model, tokenizer, validation_set, args.max_new_tokens, deadline, system_prompt=DEFAULT_SYSTEM_PROMPT)
     check_cap(deadline, "validation baseline")
-    validation_rag = evaluate_rag(model, tokenizer, validation_set, args.max_new_tokens, deadline, corpus, k=args.k)
+    validation_rag = evaluate_rag(model, tokenizer, validation_set, args.max_new_tokens, deadline, corpus, k=args.k, min_score=args.min_score, conditional=args.conditional)
     check_cap(deadline, "validation rag")
     validation_comparison = compare_results(validation_baseline, validation_rag)
     chosen_variant = "rag" if prompt_variant_accepted(validation_comparison) else "current"
 
     final_baseline = evaluate(model, tokenizer, final_set, args.max_new_tokens, deadline, system_prompt=DEFAULT_SYSTEM_PROMPT)
     check_cap(deadline, "final baseline")
-    final_rag = evaluate_rag(model, tokenizer, final_set, args.max_new_tokens, deadline, corpus, k=args.k)
+    final_rag = evaluate_rag(model, tokenizer, final_set, args.max_new_tokens, deadline, corpus, k=args.k, min_score=args.min_score, conditional=args.conditional)
     check_cap(deadline, "final rag")
     final_comparison = compare_results(final_baseline, final_rag)
     enhanced_final_pass = prompt_variant_accepted(final_comparison)
 
     _scan_outputs(validation_baseline + validation_rag + final_baseline + final_rag)
     report = {
-        "preregistered": PREREGISTERED,
+        "preregistered": preregistered,
         "model": {"id": BASE_MODEL_ID, "revision": BASE_MODEL_REVISION, "license": BASE_MODEL_LICENSE, "adapter": None, "weights_modified": False},
         "retrieval": {"k": args.k, "safe_corpus_snippets": len(corpus), "root": str(Path(args.retrieval_root).resolve()), "source_dirs": ["apps", "pages", "tools", "guides", "learn"], "secrets_pii_scan": True, "no_invented_citations": True},
         "prompts": {"current": DEFAULT_SYSTEM_PROMPT, "rag": CONCISE_RAG_SYSTEM_PROMPT},
