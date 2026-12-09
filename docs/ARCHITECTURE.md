@@ -292,4 +292,4 @@ For every pair of distinct model identities, the semantic verifier intersects th
 
 ## RAG citation marker binding — 2026-12-09
 
-The output checker requires each explicit `[n] Source: URL` citation to match both an allowed retrieved URL and the URL at index `n`. A regression test rejects a URL that is allowed at a different index. This does not inspect live URL contents or verify that a source entails a generated claim. Local checks passed: `cargo fmt --all --check`, `cargo test --locked` (159 tests), and all 16 Python training tests; the RAG experiment itself was not rerun, and its candidate remains unadopted.
+The output checker requires each explicit `[n] Source: URL` citation to match both an allowed retrieved URL and the URL at index `n`. A regression test rejects a URL that is allowed at a different index. This does not inspect live URL contents or verify that a source entails a generated claim. Local checks passed: `cargo fmt --all --check`, `cargo test --locked` (159 tests), and all 21 Python training tests, including five Colab-notebook checks; the RAG experiment itself was not rerun, and its candidate remains unadopted.

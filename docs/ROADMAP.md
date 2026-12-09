@@ -359,5 +359,5 @@ The earlier notification burst (#202–#205 and companion run #37) was traced to
 
 - [x] Require explicit citation marker `[n]` to point to the URL at index `n`, not merely any URL in the retrieved-source allowlist.
 - [x] Add a regression assertion for a valid-but-misindexed source URL.
-- [x] Local gates pass: `cargo fmt --all --check`, 159 locked Rust tests, and all 16 Python training tests.
+- [x] Local gates pass: `cargo fmt --all --check`, 159 locked Rust tests, and all 21 Python training tests, including the five Colab-notebook checks added on current main.
 - [ ] Extend semantic checks to verify claim-to-source entailment and live source freshness; current marker/URL validation is structural only. The conditional RAG experiment remains rejected; no model weights or adapter were adopted.
