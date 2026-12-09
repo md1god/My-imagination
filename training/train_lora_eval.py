@@ -23,6 +23,8 @@ from lora_eval_utils import (
     BASE_MODEL_ID,
     BASE_MODEL_LICENSE,
     BASE_MODEL_REVISION,
+    EXPECTED_DATASET_LICENSE,
+    INCORRECT_ATTRIBUTION,
     PII_RE,
     SECRET_RE,
     compare_results,
@@ -111,6 +113,61 @@ def independent_example(row: dict[str, Any]) -> dict[str, Any]:
     return {**row, "evaluation_origin": "independently_authored"}
 
 
+def _user_prompt(row: dict[str, Any]) -> str:
+    messages = row.get("messages") or []
+    for message in messages:
+        if message.get("role") == "user":
+            return str(message.get("content") or "")
+    return ""
+
+
+def verify_supplemental_training(
+    rows: list[dict[str, Any]],
+    original_train: list[dict[str, Any]],
+    original_val: list[dict[str, Any]],
+    original_test: list[dict[str, Any]],
+    independent_eval: list[dict[str, Any]],
+) -> None:
+    """Additional rehearsal data must not weaken hygiene or evaluation isolation."""
+    if not rows:
+        return
+    ids: list[str] = []
+    forbidden_prompts = {_user_prompt(row) for row in original_train + original_val + original_test}
+    forbidden_prompts.update(str(row.get("prompt") or "") for row in independent_eval)
+    for index, row in enumerate(rows):
+        where = f"supplemental:{index}"
+        messages = row.get("messages")
+        if not isinstance(messages, list) or len(messages) != 2:
+            raise ValueError(f"{where}: expected one user + one assistant message")
+        if messages[0].get("role") != "user" or messages[1].get("role") != "assistant":
+            raise ValueError(f"{where}: expected user/assistant")
+        if not messages[0].get("content") or not messages[1].get("content"):
+            raise ValueError(f"{where}: empty content")
+        prompt = str(messages[0]["content"])
+        if prompt in forbidden_prompts:
+            raise ValueError(f"{where}: prompt overlaps training or held-out evaluation")
+        metadata = row.get("metadata") or {}
+        if metadata.get("license") != EXPECTED_DATASET_LICENSE:
+            raise ValueError(f"{where}: license/provenance missing")
+        if not metadata.get("provenance"):
+            raise ValueError(f"{where}: provenance missing")
+        if metadata.get("source_disjoint") is not True or metadata.get("source_url") is not None:
+            raise ValueError(f"{where}: source-disjoint independently authored source required")
+        item_id = str(metadata.get("id") or "")
+        if not item_id:
+            raise ValueError(f"{where}: id missing")
+        ids.append(item_id)
+        rendered = json.dumps(row, ensure_ascii=False)
+        if SECRET_RE.search(rendered):
+            raise ValueError(f"{where}: secret-like content")
+        if PII_RE.search(rendered):
+            raise ValueError(f"{where}: personal-data-like content")
+        if INCORRECT_ATTRIBUTION.search(rendered):
+            raise ValueError(f"{where}: incorrect attribution")
+    if len(ids) != len(set(ids)):
+        raise ValueError("supplemental ids must be unique")
+
+
 def generate_answer(model: Any, tokenizer: Any, prompt: str, max_new_tokens: int) -> str:
     messages = [
         {
@@ -177,6 +234,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-dir", required=True, help="MDM1 training/lora-faq-ar directory")
     parser.add_argument("--independent-eval", default=str(Path(__file__).with_name("eval_independent_ar_en.jsonl")))
+    parser.add_argument("--supplemental-train", help="Optional independently authored, source-disjoint rehearsal JSONL; total train rows remain capped")
     parser.add_argument("--model", default=BASE_MODEL_ID)
     parser.add_argument("--model-revision", default=BASE_MODEL_REVISION)
     parser.add_argument("--model-license", default=BASE_MODEL_LICENSE)
@@ -218,11 +276,20 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
 
     dataset_info = verify_dataset(Path(args.dataset_dir), Path(args.independent_eval))
-    train_rows = read_jsonl(Path(args.dataset_dir) / "train.jsonl")
+    original_train_rows = read_jsonl(Path(args.dataset_dir) / "train.jsonl")
+    original_val_rows = read_jsonl(Path(args.dataset_dir) / "val.jsonl")
     test_rows = read_jsonl(Path(args.dataset_dir) / "test.jsonl")
     independent_rows = read_jsonl(args.independent_eval)
 
-    train_rows = train_rows[: args.max_train_rows]
+    supplemental_rows = read_jsonl(args.supplemental_train) if args.supplemental_train else []
+    verify_supplemental_training(supplemental_rows, original_train_rows, original_val_rows, test_rows, independent_rows)
+    if len(supplemental_rows) > args.max_train_rows:
+        raise ValueError("supplemental rows exceed total max-train-rows resource cap")
+    original_budget = args.max_train_rows - len(supplemental_rows)
+    train_rows = original_train_rows[:original_budget] + supplemental_rows
+    if len(train_rows) > args.max_train_rows:
+        raise ValueError("combined training rows exceed resource cap")
+
     source_disjoint_test = [mdm1_test_example(row, i) for i, row in enumerate(test_rows[: args.max_eval_rows])]
     independent = [independent_example(row) for row in independent_rows[: args.max_eval_rows]]
     evaluation_set = source_disjoint_test + independent
@@ -397,6 +464,17 @@ def main() -> None:
         "model_license_verified": original_checkpoint["license_verified_from_model_card_and_license_file"],
         "model_license_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/main/LICENSE" if args.model == BASE_MODEL_ID else None,
         "training_method": "LoRA r=8 alpha=16 dropout=.05 target_modules=q_proj,v_proj; no full fine-tuning",
+        "training_rows_total": len(train_rows),
+        "original_train_rows_used": len(train_rows) - len(supplemental_rows),
+        "supplemental_training": {
+            "path": str(Path(args.supplemental_train).resolve()) if args.supplemental_train else None,
+            "sha256": sha256_file(args.supplemental_train) if args.supplemental_train else None,
+            "records": len(supplemental_rows),
+            "source_disjoint": True,
+            "independently_authored": True,
+            "no_evaluation_overlap": True,
+            "license": EXPECTED_DATASET_LICENSE if supplemental_rows else None,
+        },
         "new_weights": "new adapter checkpoint only; original base checkpoint unchanged",
         "weights_modified": True,
         "weights_modified_scope": "new isolated LoRA adapter artifact; not adopted",

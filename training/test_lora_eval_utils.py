@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from lora_eval_utils import compare_results, paired_bootstrap, read_jsonl, score_example, sha256_dir, verify_dataset
-from train_lora_eval import training_result_metrics
+from train_lora_eval import training_result_metrics, verify_supplemental_training
 
 
 def row(source, question, answer):
@@ -75,6 +75,27 @@ class EvaluationUtilsTest(unittest.TestCase):
         self.assertFalse(report["candidate_for_human_review"])
         self.assertFalse(report["adoption"])
         self.assertTrue(report["human_approval_required"])
+
+    def test_supplemental_training_is_licensed_source_disjoint_and_not_eval_overlap(self):
+        original_train = [row("https://mdm1.org/apps/a.html", "original question", "original answer")]
+        original_val = [row("https://mdm1.org/apps/b.html", "val question", "val answer")]
+        original_test = [row("https://mdm1.org/apps/c.html", "test question", "test answer")]
+        independent = [{"prompt": "held-out independent question"}]
+        supplemental = {
+            "messages": [{"role": "user", "content": "new rehearsal question"}, {"role": "assistant", "content": "new rehearsal answer"}],
+            "metadata": {"id": "extra-1", "source_url": None, "license": "Licensed source owned by OpenCode", "provenance": "independently authored rehearsal", "source_disjoint": True},
+        }
+        verify_supplemental_training([supplemental], original_train, original_val, original_test, independent)
+        for mutate in (
+            lambda item: item["messages"].__setitem__(0, {"role": "user", "content": "held-out independent question"}),
+            lambda item: item["messages"].__setitem__(1, {"role": "assistant", "content": "password=hunter2"}),
+            lambda item: item["metadata"].__setitem__("source_url", "https://mdm1.org/apps/a.html"),
+            lambda item: item["metadata"].__setitem__("license", "invented license"),
+        ):
+            bad = json.loads(json.dumps(supplemental))
+            mutate(bad)
+            with self.assertRaises(ValueError):
+                verify_supplemental_training([bad], original_train, original_val, original_test, independent)
 
     def test_training_result_metrics_preserves_trainer_metrics(self):
         class Result:
