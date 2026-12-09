@@ -25,6 +25,14 @@ Checkboxes indicate implementation and tests in the repository, not aspirations.
 - [x] Semantic verifier wired into the discovery cycle before persistence: bounded verifier judgments over provenance-verified quotes, downgrade-only gate (`contradicted`/`disputed`), `MD1_VERIFIER_MODEL`/`MD1_SEMANTIC_VERIFICATION` controls, and report fields (`semantic_status`, entailment/contradiction/unclear counts, confidence). Independent only when a distinct verifier model is configured.
 - [x] Source records carry quote offset in the normalized fetched page and an unknown-aware `published_at` field (no date is invented when the gateway supplies none).
 
+## Colab training automation — 2026-12-09
+
+- [x] `training/lora_eval_colab.ipynb`: GPU-required (stops if absent; no paid fallback), pinned MDM1 dataset commit, unique NEW checkpoint, no overwrite, provider/HF keys removed, bounded LoRA caps, held-out + independently authored evaluation, checkpoint SHA-256 + rollback verification, explicit `adoption=false` + human approval.
+- [x] `training/test_colab_notebook.py` checks valid notebook JSON, T4 metadata, GPU assertion, pinned dataset, unique run id/no overwrite, caps, no secrets/upload/push/deploy, digest + rollback checks and no consciousness/adoption claim.
+- [x] Local: Python 21 tests passed; Rust 159 tests passed. CI verified on push.
+- [ ] Actual notebook GPU run and its artifacts (not claimed unless executed and verified).
+- [ ] Unattended scheduled GPU runs remain disabled: they need the user's Google session and spend Colab quota. Human must open/run the notebook.
+
 ## Current verification status
 
 - [x] CI passed on e165795 (Global Workspace/self-model and telemetry).

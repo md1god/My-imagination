@@ -85,6 +85,8 @@ cargo run -- organism learn
 cargo run -- safe-agent run "test bounded safe steps"
 ```
 
+On Colab, open `training/lora_eval_colab.ipynb` for a bounded GPU run. It requires a free T4 and refuses to run without a GPU; it creates a unique new checkpoint and never adopts it. Python helpers: `python -m unittest discover -s training -p "test_*.py"`.
+
 بعد إصلاح مسار `agents run`، يجب أن تنجح بوابة CI الحالية في مرحلتي `cargo fmt --all --check` و`cargo test --locked`. يشغّل الأمر استدعاءات مستقلة عبر طابور bounded؛ `n=99` يعني 99 مهمة فعلية عند توافر المزود، وليس 99 ذوات أو دليل وعي، ولا يحدّث أوزان نموذج.
 
 لتشغيل تقييم مرشح منفصل (لا تستخدم checkout الحالي كمرشح):
