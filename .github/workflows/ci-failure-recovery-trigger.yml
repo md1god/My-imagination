@@ -2,6 +2,13 @@ name: CI failure recovery
 
 on:
   workflow_run:
+    workflows:
+      - "crazy-boy.yml"
+      - "daily-research.yml"
+      - "docker-research-cycle.yml"
+      - "evolution-candidate-check.yml"
+      - "repository-maintenance-trigger.yml"
+      - "rust-ci.yml"
     types: [completed]
 
 permissions:
