@@ -1,0 +1,27 @@
+name: Repository maintenance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: ["**"]
+  schedule:
+    - cron: "23 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: repository-maintenance-${{ github.repository }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    uses: md1god/MD-automation/.github/workflows/repository-maintenance.yml@main
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
