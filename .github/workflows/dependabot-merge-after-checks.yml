@@ -2,6 +2,15 @@ name: Merge Dependabot patch only after all checks pass
 
 on:
   workflow_run:
+    workflows:
+      - Repository maintenance
+      - Build
+      - Rust CI
+      - NOVA tests and Pages deploy
+      - Deploy
+      - 🚀 Deploy to GitHub Pages
+      - Workflow YAML check
+      - Voice Project Update Notification
     types: [completed]
 
 permissions:
