@@ -1,7 +1,7 @@
 name: CI failure recovery
 
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] - Uses only run metadata and GitHub API; never checks out or executes artifacts from the completed workflow.
     workflows:
       - Repository maintenance
       - Build
