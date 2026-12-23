@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   audit:
-    uses: md1god/MD-automation/.github/workflows/repository-maintenance.yml@e2464ad11033246c260b07a6ed956bbf404c9cf5
+    uses: md1god/MD-automation/.github/workflows/repository-maintenance.yml@99e5349ab9bd636cd31611a06ca9e747496af54b
     permissions:
       contents: write
       issues: write
