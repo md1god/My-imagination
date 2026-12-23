@@ -1,0 +1,30 @@
+name: CI failure recovery
+
+on:
+  workflow_run:
+    workflows:
+      - Repository maintenance
+      - Build
+      - Rust CI
+      - NOVA tests and Pages deploy
+      - Deploy
+      - 🚀 Deploy to GitHub Pages
+      - Workflow YAML check
+      - Voice Project Update Notification
+      - MDM1 Office — scheduled worker recovery
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+  issues: write
+
+jobs:
+  recover:
+    if: >-
+      ${{ contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion) }}
+    uses: md1god/MD-automation/.github/workflows/ci-failure-recovery.yml@d0d332b45315ea3fbdb50c832b7e575658d50d93
+    permissions:
+      actions: write
+      contents: read
+      issues: write
