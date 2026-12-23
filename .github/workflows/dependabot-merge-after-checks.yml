@@ -1,0 +1,70 @@
+name: Merge Dependabot patch only after all checks pass
+
+on:
+  workflow_run:
+    types: [completed]
+
+permissions:
+  checks: read
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify every check on the exact Dependabot commit, then merge
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        continue-on-error: true
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const run = context.payload.workflow_run;
+            const sha = run.head_sha;
+            try {
+              const { data: prs } = await github.rest.pulls.list({
+                owner, repo, state: 'open', per_page: 100,
+              });
+              const pr = prs.find(item =>
+                item.user?.login === 'dependabot[bot]' &&
+                item.head?.sha === sha &&
+                item.labels?.some(label => label.name === 'automerge:patch')
+              );
+              if (!pr) {
+                core.notice('No open, eligible Dependabot patch PR matches this workflow commit.');
+                return;
+              }
+
+              const { data: result } = await github.rest.checks.listForRef({
+                owner, repo, ref: sha, per_page: 100,
+              });
+              const checks = (result.check_runs || []).filter(check =>
+                !check.name.includes('Merge Dependabot patch only after all checks pass')
+              );
+              if (checks.length === 0) {
+                core.notice('Auto-merge skipped: no independent checks were found for this commit.');
+                return;
+              }
+              const pending = checks.filter(check =>
+                check.status !== 'completed' || check.conclusion !== 'success'
+              );
+              if (pending.length) {
+                core.notice(`Auto-merge waiting: ${pending.length} checks are pending or not successful.`);
+                return;
+              }
+
+              const merged = await github.rest.pulls.merge({
+                owner, repo, pull_number: pr.number,
+                merge_method: 'squash',
+                sha: pr.head.sha,
+              });
+              if (merged.data.merged) {
+                core.notice(`Merged Dependabot patch PR #${pr.number} after ${checks.length} successful checks.`);
+              } else {
+                core.notice(`GitHub did not merge PR #${pr.number}: ${merged.data.message || 'no details'}`);
+              }
+            } catch (error) {
+              core.notice(`Safe auto-merge skipped without failing the workflow: ${error.message}`);
+            }
