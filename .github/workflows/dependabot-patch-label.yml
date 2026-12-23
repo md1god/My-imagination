@@ -1,7 +1,7 @@
 name: Label safe Dependabot patches
 
 on:
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] - Reads only Dependabot metadata and applies a fixed label; never checks out or executes PR code.
     types: [opened, reopened, synchronize]
 
 permissions:
