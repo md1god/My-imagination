@@ -1,0 +1,22 @@
+name: CI failure recovery
+
+on:
+  workflow_run:
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  contents: read
+  issues: write
+
+jobs:
+  recover:
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'failure' &&
+          github.event.workflow_run.name != 'CI failure recovery' }}
+    uses: md1god/MD-automation/.github/workflows/ci-failure-recovery.yml@main
+    permissions:
+      actions: write
+      contents: read
+      issues: write
