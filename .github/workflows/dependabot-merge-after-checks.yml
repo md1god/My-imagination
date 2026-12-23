@@ -1,7 +1,7 @@
 name: Merge Dependabot patch only after all checks pass
 
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] - Merges only labelled Dependabot patch PRs after all checks on the exact commit succeed; never checks out or executes PR code.
     workflows:
       - Repository maintenance
       - Build
