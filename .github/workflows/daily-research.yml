@@ -1,6 +1,14 @@
 name: Daily bounded research cycle
 
 on:
+  push:
+    branches: ["main"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "skills/**"
+      - ".github/workflows/daily-research.yml"
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
