@@ -3,12 +3,12 @@ name: CI failure recovery
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- no PR checkout or code execution; reads workflow-run metadata only and performs bounded infrastructure recovery.
     workflows:
-      - "crazy-boy.yml"
-      - "daily-research.yml"
-      - "docker-research-cycle.yml"
-      - "evolution-candidate-check.yml"
-      - "repository-maintenance-trigger.yml"
-      - "rust-ci.yml"
+      - "Genesis Autonomous Evolution (retired)"
+      - "Daily bounded research cycle"
+      - "Docker Offline Smoke Test"
+      - "Isolated Evolution Candidate Check"
+      - "Repository maintenance"
+      - "Rust CI"
     types: [completed]
 
 permissions:
@@ -21,7 +21,7 @@ jobs:
     if: >-
       ${{ github.event.workflow_run.name != 'CI failure recovery' &&
           contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion) }}
-    uses: md1god/MD-automation/.github/workflows/ci-failure-recovery.yml@d0d332b45315ea3fbdb50c832b7e575658d50d93
+    uses: md1god/MD-automation/.github/workflows/ci-failure-recovery.yml@fcbef3fbb90b241b9a4581093309c55344aa99e0
     permissions:
       actions: write
       contents: read
